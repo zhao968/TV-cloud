@@ -1,0 +1,1723 @@
+From 2e652c886948a17e2def0238f688268712f387a4 Mon Sep 17 00:00:00 2001
+From: zhao968 <61102491+zhao968@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 10:07:37 +0800
+Subject: [PATCH 1/2] Add tvserver account sync and interface picker
+
+---
+ README.en.md                                  |   2 +-
+ README.md                                     |   2 +-
+ .../android/tv/ui/activity/MyActivity.java    |  10 +
+ .../android/tv/ui/dialog/ConfigDialog.java    |   9 +
+ app/src/leanback/res/layout/activity_my.xml   |   3 +
+ app/src/leanback/res/layout/dialog_config.xml |  12 +
+ .../main/java/com/fongmi/android/tv/App.java  |   7 +-
+ .../tv/playback/vod/VodHistoryPolicy.java     |   6 +-
+ .../android/tv/sync/CloudAccountApi.java      |  97 ++++++
+ .../android/tv/sync/CloudSyncManager.java     |  93 ++++++
+ .../android/tv/sync/CloudSyncSettings.java    | 140 ++++++++
+ .../android/tv/sync/CloudSyncStore.java       | 309 ++++++++++++++++++
+ .../android/tv/sync/CloudTransport.java       | 118 +++++++
+ .../fongmi/android/tv/sync/SyncDocument.java  |  24 +-
+ .../android/tv/sync/SyncPreferences.java      | 104 ++++++
+ .../android/tv/ui/dialog/CloudSyncDialog.java | 212 ++++++++++++
+ .../tv/ui/dialog/InterfacePickerDialog.java   | 117 +++++++
+ .../android/tv/ui/dialog/ConfigDialog.java    |   5 +
+ .../tv/ui/fragment/SettingFragment.java       |  11 +
+ app/src/mobile/res/layout/dialog_config.xml   |   7 +
+ .../mobile/res/layout/fragment_setting.xml    |  31 ++
+ .../tv/sync/CloudSyncDocumentTest.java        |  39 +++
+ docs/README.md                                |   2 +-
+ docs/cloud-account-sync.md                    |  13 +
+ .../2026-12-01-cloud-account-sync/README.md   |  10 +
+ 25 files changed, 1367 insertions(+), 16 deletions(-)
+ create mode 100644 app/src/main/java/com/fongmi/android/tv/sync/CloudAccountApi.java
+ create mode 100644 app/src/main/java/com/fongmi/android/tv/sync/CloudSyncManager.java
+ create mode 100644 app/src/main/java/com/fongmi/android/tv/sync/CloudSyncSettings.java
+ create mode 100644 app/src/main/java/com/fongmi/android/tv/sync/CloudSyncStore.java
+ create mode 100644 app/src/main/java/com/fongmi/android/tv/sync/CloudTransport.java
+ create mode 100644 app/src/main/java/com/fongmi/android/tv/sync/SyncPreferences.java
+ create mode 100644 app/src/main/java/com/fongmi/android/tv/ui/dialog/CloudSyncDialog.java
+ create mode 100644 app/src/main/java/com/fongmi/android/tv/ui/dialog/InterfacePickerDialog.java
+ create mode 100644 app/src/test/java/com/fongmi/android/tv/sync/CloudSyncDocumentTest.java
+ create mode 100644 docs/cloud-account-sync.md
+ create mode 100644 docs/testing/reports/2026-12-01-cloud-account-sync/README.md
+
+diff --git a/README.en.md b/README.en.md
+index a653ef8..453fcbb 100644
+--- a/README.en.md
++++ b/README.en.md
+@@ -35,7 +35,7 @@ The promo shows the interface at the time of recording using a demonstration lib
+ | Local network | TV DLNA reception, mobile DLNA control, media push, local files, HTTP/STRM media pointers, and local playback/subtitle/danmaku APIs. |
+ | Additional media routes | Configured magnet/torrent/ed2k, YouTube, and selected TVBus, Force, or Jianpian extractor paths; these depend on the associated runtime libraries and source services. |
+ | Watch together | [Official Syncplay server compatibility](docs/syncplay.md), with play/pause/position synchronization and optional TLS. |
+-| Multi-device sync | [WebDAV favorites and viewing-progress sync](docs/webdav-sync.md), record-level merging, deletion propagation, and optional extra sync scopes. |
++| Multi-device sync | [WebDAV](docs/webdav-sync.md) and [tvserver account sync](docs/cloud-account-sync.md) for favorites, playback progress, sources, and selected settings. |
+ | Extensions and networking | Java JAR, QuickJS, and Python sources; compatible old/new APIs, source login forms, raw binary HTTP bodies, proxy rules, DoH, and ECH on supported shared-client paths. |
+ | Maintenance and updates | Cache categories, protected cleanup, diagnostic export, source health, cloud-share link checks, local backup/restore, and verified in-app OTA updates. |
+ | Mobile controls | A dedicated touch interface with gesture seeking, temporary speed, orientation/lock controls, a sleep timer, and picture-in-picture on supported Android devices. |
+diff --git a/README.md b/README.md
+index 27e1f97..c83dc04 100644
+--- a/README.md
++++ b/README.md
+@@ -38,7 +38,7 @@
+ | 扩展播放协议 | STRM、磁力／种子／ed2k、YouTube 和部分 TVBus／Force／荐片适配，按对应来源配置、第三方运行库与服务可用性处理。 |
+ | DLNA 与局域网 | TV 接收兼容 DLNA 控制端投放，手机版控制兼容渲染设备；局域网推送播放、字幕、弹幕及播放控制。 |
+ | 一起看 | 兼容官方 [Syncplay](docs/syncplay.md) 服务端，同步各设备本地影片的播放、暂停与进度，支持 TLS。 |
+-| 收藏与数据同步 | 本地收藏、历史、备份／恢复和无痕模式；[WebDAV](docs/webdav-sync.md) 同步收藏、观看进度、删除标记及可选订阅／少量弹幕偏好。 |
++| 收藏与数据同步 | 本地收藏、历史、备份／恢复和无痕模式；[WebDAV](docs/webdav-sync.md) 与 [tvserver 账号](docs/cloud-account-sync.md) 可同步收藏、观看进度、接口和可选设置。 |
+ | 网络与工具 | 按规则代理、DoH、ECH、Cloudflare 优选、TMDB 网络兼容；缓存分类清理、诊断包、来源健康和网盘分享链接检查。 |
+ | 应用更新 | 按包名／ABI 校验 OTA，镜像下载与 SHA-256 校验；标准版、独立共存版和可取消的重要版本提醒。 |
+ 
+diff --git a/app/src/leanback/java/com/fongmi/android/tv/ui/activity/MyActivity.java b/app/src/leanback/java/com/fongmi/android/tv/ui/activity/MyActivity.java
+index e2706e7..3da457d 100644
+--- a/app/src/leanback/java/com/fongmi/android/tv/ui/activity/MyActivity.java
++++ b/app/src/leanback/java/com/fongmi/android/tv/ui/activity/MyActivity.java
+@@ -11,8 +11,10 @@ import androidx.viewbinding.ViewBinding;
+ 
+ import com.fongmi.android.tv.R;
+ import com.fongmi.android.tv.databinding.ActivityMyBinding;
++import com.fongmi.android.tv.sync.CloudSyncSettings;
+ import com.fongmi.android.tv.ui.base.BaseActivity;
+ import com.fongmi.android.tv.ui.custom.JetStreamDialogDecor;
++import com.fongmi.android.tv.ui.dialog.CloudSyncDialog;
+ import com.fongmi.android.tv.utils.Util;
+ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+ 
+@@ -43,15 +45,23 @@ public class MyActivity extends BaseActivity {
+         binding.cast.setContent(R.drawable.msr_live_tv, getString(R.string.my_cast), getString(R.string.my_cast_description));
+         binding.files.setContent(R.drawable.ic_folder, getString(R.string.my_files), getString(R.string.my_files_description));
+         binding.settings.setContent(R.drawable.msr_settings, getString(R.string.home_setting), getString(R.string.my_settings_description));
++        updateCloudSyncStatus();
+         binding.keep.setOnClickListener(v -> KeepActivity.start(this));
+         binding.history.setOnClickListener(v -> WatchHistoryActivity.start(this));
+         binding.push.setOnClickListener(v -> PushActivity.start(this));
+         binding.cast.setOnClickListener(v -> showCastInstructions());
+         binding.files.setOnClickListener(v -> filePicker.launch(new Intent(this, FileActivity.class)));
+         binding.settings.setOnClickListener(v -> SettingActivity.start(this));
++        binding.cloudSync.setOnClickListener(v -> CloudSyncDialog.show(this, this::updateCloudSyncStatus));
+         if (savedInstanceState == null) binding.keep.requestFocus();
+     }
+ 
++    private void updateCloudSyncStatus() {
++        CloudSyncSettings.Options cloud = CloudSyncSettings.get();
++        binding.cloudSync.setContent(R.drawable.msr_cloud_upload, "云同步 / 我的账号",
++                cloud.loggedIn() ? ("已登录 " + cloud.username + "，点击管理同步") : "登录后跨设备同步历史、接口与配置");
++    }
++
+     private void showCastInstructions() {
+         androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+                 .setTitle(R.string.my_cast)
+diff --git a/app/src/leanback/java/com/fongmi/android/tv/ui/dialog/ConfigDialog.java b/app/src/leanback/java/com/fongmi/android/tv/ui/dialog/ConfigDialog.java
+index 8ffdaea..a7aef11 100644
+--- a/app/src/leanback/java/com/fongmi/android/tv/ui/dialog/ConfigDialog.java
++++ b/app/src/leanback/java/com/fongmi/android/tv/ui/dialog/ConfigDialog.java
+@@ -91,6 +91,7 @@ public class ConfigDialog extends BaseAlertDialog {
+ 
+     @Override
+     protected void initEvent() {
++        binding.fetch.setOnClickListener(this::onFetch);
+         binding.choose.setOnClickListener(this::onChoose);
+         binding.positive.setOnClickListener(this::onPositive);
+         binding.negative.setOnClickListener(this::onNegative);
+@@ -119,6 +120,14 @@ public class ConfigDialog extends BaseAlertDialog {
+         FileChooser.from(launcher).show();
+     }
+ 
++    private void onFetch(View view) {
++        InterfacePickerDialog.show(requireContext(), (name, url) -> {
++            binding.name.setText(name);
++            binding.text.setText(url);
++            binding.text.setSelection(url.length());
++        });
++    }
++
+     private void detect(String s) {
+         if (append && "h".equalsIgnoreCase(s)) {
+             append = false;
+diff --git a/app/src/leanback/res/layout/activity_my.xml b/app/src/leanback/res/layout/activity_my.xml
+index d28e5a0..f270dc0 100644
+--- a/app/src/leanback/res/layout/activity_my.xml
++++ b/app/src/leanback/res/layout/activity_my.xml
+@@ -15,5 +15,8 @@
+             <com.fongmi.android.tv.ui.custom.MyActionView android:id="@+id/files" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginEnd="12dp" />
+             <com.fongmi.android.tv.ui.custom.MyActionView android:id="@+id/settings" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginStart="12dp" />
+         </LinearLayout>
++        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="16dp" android:orientation="horizontal" android:clipChildren="false" android:clipToPadding="false">
++            <com.fongmi.android.tv.ui.custom.MyActionView android:id="@+id/cloudSync" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
++        </LinearLayout>
+     </LinearLayout>
+ </com.fongmi.android.tv.ui.custom.JetStreamPageRootLayout>
+diff --git a/app/src/leanback/res/layout/dialog_config.xml b/app/src/leanback/res/layout/dialog_config.xml
+index e4b206a..de88601 100644
+--- a/app/src/leanback/res/layout/dialog_config.xml
++++ b/app/src/leanback/res/layout/dialog_config.xml
+@@ -57,6 +57,18 @@
+         android:layout_alignBottom="@+id/code"
+         android:orientation="horizontal">
+ 
++        <com.fongmi.android.tv.ui.custom.JetStreamButtonTextView
++            android:id="@+id/fetch"
++            android:layout_width="0dp"
++            android:layout_height="wrap_content"
++            android:layout_marginEnd="16dp"
++            android:layout_weight="1"
++            android:focusable="true"
++            android:focusableInTouchMode="true"
++            android:gravity="center"
++            android:singleLine="true"
++            android:text="拉取接口" />
++
+         <com.fongmi.android.tv.ui.custom.JetStreamButtonTextView
+             android:id="@+id/choose"
+             android:layout_width="0dp"
+diff --git a/app/src/main/java/com/fongmi/android/tv/App.java b/app/src/main/java/com/fongmi/android/tv/App.java
+index faa0445..3994e30 100644
+--- a/app/src/main/java/com/fongmi/android/tv/App.java
++++ b/app/src/main/java/com/fongmi/android/tv/App.java
+@@ -15,6 +15,7 @@ import androidx.core.os.HandlerCompat;
+ import com.fongmi.android.tv.utils.Notify;
+ import com.fongmi.android.tv.utils.GlideWarmup;
+ import com.fongmi.android.tv.utils.ToastFilter;
++import com.fongmi.android.tv.sync.CloudSyncManager;
+ import com.fongmi.android.tv.sync.WebDavSyncManager;
+ import com.fongmi.hook.Hook;
+ import com.github.catvod.Init;
+@@ -35,11 +36,15 @@ public class App extends Application implements Application.ActivityLifecycleCal
+         @Override public void run() {
+             if (startedActivities == 0) return;
+             WebDavSyncManager.get().maybeAutoSync();
++            CloudSyncManager.get().maybeAutoSync();
+             handler.postDelayed(this, 15 * 60_000L);
+         }
+     };
+     private final Runnable backgroundSync = () -> {
+-        if (startedActivities == 0) WebDavSyncManager.get().maybeAutoSyncOnBackground();
++        if (startedActivities == 0) {
++            WebDavSyncManager.get().maybeAutoSyncOnBackground();
++            CloudSyncManager.get().maybeAutoSyncOnBackground();
++        }
+     };
+ 
+     public App() {
+diff --git a/app/src/main/java/com/fongmi/android/tv/playback/vod/VodHistoryPolicy.java b/app/src/main/java/com/fongmi/android/tv/playback/vod/VodHistoryPolicy.java
+index f4b0097..c298dc6 100644
+--- a/app/src/main/java/com/fongmi/android/tv/playback/vod/VodHistoryPolicy.java
++++ b/app/src/main/java/com/fongmi/android/tv/playback/vod/VodHistoryPolicy.java
+@@ -13,6 +13,7 @@ import com.fongmi.android.tv.db.AppDatabase;
+ import com.fongmi.android.tv.event.RefreshEvent;
+ import com.fongmi.android.tv.player.skip.LegacySkipMigration;
+ import com.fongmi.android.tv.setting.Setting;
++import com.fongmi.android.tv.sync.CloudSyncManager;
+ import com.fongmi.android.tv.utils.Task;
+ 
+ import java.util.concurrent.TimeUnit;
+@@ -71,7 +72,10 @@ public class VodHistoryPolicy {
+     public void save(History history, boolean exit) {
+         if (history != null && history.canSave() && !Setting.isIncognito()) Task.execute(() -> {
+             history.merge().save();
+-            if (exit) RefreshEvent.history();
++            if (exit) {
++                RefreshEvent.history();
++                CloudSyncManager.get().maybeAutoSyncOnBackground();
++            }
+         });
+     }
+ 
+diff --git a/app/src/main/java/com/fongmi/android/tv/sync/CloudAccountApi.java b/app/src/main/java/com/fongmi/android/tv/sync/CloudAccountApi.java
+new file mode 100644
+index 0000000..8229d4f
+--- /dev/null
++++ b/app/src/main/java/com/fongmi/android/tv/sync/CloudAccountApi.java
+@@ -0,0 +1,97 @@
++package com.fongmi.android.tv.sync;
++
++import com.fongmi.android.tv.App;
++import com.google.gson.JsonObject;
++import com.google.gson.JsonParser;
++
++import java.io.IOException;
++import java.util.concurrent.TimeUnit;
++
++import okhttp3.Call;
++import okhttp3.Callback;
++import okhttp3.MediaType;
++import okhttp3.OkHttpClient;
++import okhttp3.Request;
++import okhttp3.RequestBody;
++import okhttp3.Response;
++
++/** Lightweight client for tvserver account endpoints. All callbacks run on the main thread. */
++public final class CloudAccountApi {
++    private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
++    private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
++            .connectTimeout(12, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
++            .writeTimeout(20, TimeUnit.SECONDS).callTimeout(30, TimeUnit.SECONDS).build();
++
++    public interface Callback2 {
++        void onSuccess(Account account);
++        void onError(String message);
++    }
++
++    public static final class Account {
++        public final String token, username, nickname;
++        public final long userId;
++        Account(String token, String username, String nickname, long userId) {
++            this.token = token; this.username = username; this.nickname = nickname; this.userId = userId;
++        }
++    }
++
++    private CloudAccountApi() { }
++
++    public static void login(String baseUrl, String username, String password, Callback2 callback) {
++        JsonObject body = new JsonObject();
++        body.addProperty("username", username);
++        body.addProperty("password", password);
++        post(CloudSyncSettings.normalize(baseUrl) + "/api/login", body.toString(), null, callback);
++    }
++
++    /** Fetch the administrator-maintained interface list from tvserver. */
++    public static void fetchInterfaces(String baseUrl, String token, okhttp3.Callback callback) {
++        String url = CloudSyncSettings.normalize(baseUrl) + "/api/interfaces";
++        Request.Builder builder = new Request.Builder().url(url).get();
++        if (token != null && !token.isEmpty()) builder.header("Authorization", "Bearer " + token);
++        CLIENT.newCall(builder.build()).enqueue(callback);
++    }
++
++    private static void post(String url, String json, String token, Callback2 callback) {
++        Request.Builder builder = new Request.Builder().url(url)
++                .post(RequestBody.create(json, JSON));
++        if (token != null && !token.isEmpty()) builder.header("Authorization", "Bearer " + token);
++        CLIENT.newCall(builder.build()).enqueue(new Callback() {
++            @Override public void onFailure(Call call, IOException e) {
++                App.post(() -> callback.onError("NETWORK_ERROR"));
++            }
++            @Override public void onResponse(Call call, Response response) {
++                String text = "";
++                try (response) {
++                    if (response.body() != null) text = response.body().string();
++                } catch (IOException ignored) { }
++                final String body = text;
++                final int code = response.code();
++                App.post(() -> parseResponse(code, body, callback));
++            }
++        });
++    }
++
++    private static void parseResponse(int httpCode, String body, Callback2 callback) {
++        try {
++            JsonObject root = JsonParser.parseString(body).getAsJsonObject();
++            int code = root.has("code") ? root.get("code").getAsInt() : httpCode;
++            if (httpCode < 200 || httpCode >= 300 || code != 0) {
++                String msg = root.has("msg") ? root.get("msg").getAsString() : "HTTP_" + httpCode;
++                callback.onError(msg);
++                return;
++            }
++            JsonObject data = root.getAsJsonObject("data");
++            String token = data.has("token") ? data.get("token").getAsString() : "";
++            JsonObject user = data.has("user") ? data.getAsJsonObject("user") : data;
++            String username = user != null && user.has("username") ? user.get("username").getAsString() : "";
++            String nickname = user != null && user.has("nickname") && !user.get("nickname").isJsonNull()
++                    ? user.get("nickname").getAsString() : "";
++            long userId = user != null && user.has("id") ? user.get("id").getAsLong() : 0L;
++            if (token.isEmpty() || username.isEmpty() || userId <= 0) throw new IllegalArgumentException("INVALID_ACCOUNT");
++            callback.onSuccess(new Account(token, username, nickname, userId));
++        } catch (Exception e) {
++            callback.onError("INVALID_RESPONSE");
++        }
++    }
++}
+diff --git a/app/src/main/java/com/fongmi/android/tv/sync/CloudSyncManager.java b/app/src/main/java/com/fongmi/android/tv/sync/CloudSyncManager.java
+new file mode 100644
+index 0000000..8956015
+--- /dev/null
++++ b/app/src/main/java/com/fongmi/android/tv/sync/CloudSyncManager.java
+@@ -0,0 +1,93 @@
++package com.fongmi.android.tv.sync;
++
++import android.os.Handler;
++import android.os.Looper;
++
++import com.fongmi.android.tv.App;
++import com.fongmi.android.tv.db.AppDatabase;
++import com.fongmi.android.tv.event.RefreshEvent;
++
++import java.io.File;
++import java.io.IOException;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++import java.util.concurrent.atomic.AtomicBoolean;
++import java.util.concurrent.atomic.AtomicLong;
++
++/** Nonblocking entry points for cloud account sync, mirroring WebDavSyncManager. */
++public final class CloudSyncManager {
++    public interface Callback { void complete(Result result); }
++    public static final class Result {
++        public final boolean success;
++        public final String error;
++        public final int updated, deleted, skipped;
++        private Result(boolean success, String error, int updated, int deleted, int skipped) {
++            this.success = success; this.error = error; this.updated = updated; this.deleted = deleted; this.skipped = skipped;
++        }
++    }
++    private static final CloudSyncManager INSTANCE = new CloudSyncManager();
++    private final AtomicBoolean busy = new AtomicBoolean();
++    private final AtomicLong cancellation = new AtomicLong();
++    private final ExecutorService worker = Executors.newSingleThreadExecutor(task -> {
++        Thread thread = new Thread(task, "Cloud-sync"); thread.setDaemon(true); return thread;
++    });
++    private final Handler main = new Handler(Looper.getMainLooper());
++    private volatile CloudTransport active;
++    private volatile long lastAutomaticAttempt;
++    private CloudSyncManager() { }
++    public static CloudSyncManager get() { return INSTANCE; }
++    public boolean isRunning() { return busy.get(); }
++    public void cancel() { cancellation.incrementAndGet(); CloudTransport t = active; if (t != null) t.cancel(); }
++    void configurationChanged() { cancel(); lastAutomaticAttempt = 0; }
++    public void maybeAutoSync() { maybeAutoSync(false); }
++    public void maybeAutoSyncOnBackground() { maybeAutoSync(true); }
++    private void maybeAutoSync(boolean background) {
++        CloudSyncSettings.Options options = CloudSyncSettings.get();
++        long now = System.currentTimeMillis();
++        if (!options.automatic || !options.loggedIn() || (!background && now - CloudSyncSettings.lastSuccess() < 15 * 60_000L)
++                || now - lastAutomaticAttempt < 60_000L || busy.get()) return;
++        lastAutomaticAttempt = now;
++        sync(null);
++    }
++    public void sync(Callback callback) {
++        long generation = cancellation.get();
++        if (!busy.compareAndSet(false, true)) { deliver(callback, new Result(false, "SYNC_BUSY", 0, 0, 0)); return; }
++        worker.execute(() -> {
++            Result result;
++            try {
++                CloudSyncSettings.Options options = CloudSyncSettings.get();
++                if (!options.loggedIn()) throw new SyncCoordinator.Failure("SYNC_NOT_LOGGED_IN");
++                if (options.kinds().isEmpty()) throw new SyncCoordinator.Failure("SELECT_SYNC_DATA");
++                CloudTransport transport = new CloudTransport(options.baseUrl, options.token);
++                active = transport;
++                if (generation != cancellation.get()) transport.cancel();
++                CloudSyncStore store = new CloudSyncStore(AppDatabase.get(), options, () -> generation == cancellation.get());
++                File directory = new File(App.get().getFilesDir(), "cloud-sync");
++                SyncCoordinator.Applied applied = SyncCoordinator.sync(store,
++                        CloudSyncStore.journal(directory, options.endpointKey()), transport,
++                        options.kinds(), CloudSyncSettings.deviceId(), System.currentTimeMillis());
++                CloudSyncSettings.succeeded(options.endpointKey());
++                if (applied.updated + applied.deleted > 0)
++                    main.post(() -> { RefreshEvent.keep(); RefreshEvent.history(); });
++                result = new Result(true, "", applied.updated, applied.deleted, applied.skipped);
++            } catch (SyncCoordinator.Failure failure) {
++                if ("AUTH_FAILED".equals(failure.code)) {
++                    try { CloudSyncSettings.invalidateSession(); }
++                    catch (RuntimeException ignored) { }
++                }
++                result = new Result(false, failure.code, 0, 0, 0);
++            } catch (IOException failure) {
++                result = new Result(false, "SYNC_NETWORK_OR_STORAGE_ERROR", 0, 0, 0);
++            } catch (RuntimeException failure) {
++                result = new Result(false, "SYNC_LOCAL_STATE_ERROR", 0, 0, 0);
++            } finally {
++                active = null;
++                busy.set(false);
++            }
++            deliver(callback, result);
++        });
++    }
++    private void deliver(Callback callback, Result result) {
++        if (callback != null) main.post(() -> callback.complete(result));
++    }
++}
+diff --git a/app/src/main/java/com/fongmi/android/tv/sync/CloudSyncSettings.java b/app/src/main/java/com/fongmi/android/tv/sync/CloudSyncSettings.java
+new file mode 100644
+index 0000000..8a74bd5
+--- /dev/null
++++ b/app/src/main/java/com/fongmi/android/tv/sync/CloudSyncSettings.java
+@@ -0,0 +1,140 @@
++package com.fongmi.android.tv.sync;
++
++import android.content.Context;
++import android.content.SharedPreferences;
++
++import com.fongmi.android.tv.App;
++
++import java.util.HashSet;
++import java.util.Set;
++import java.util.UUID;
++
++/**
++ * Cloud account + sync preferences. Credentials (token) live in a dedicated
++ * SharedPreferences file and never enter a SyncDocument.
++ */
++public final class CloudSyncSettings {
++    private CloudSyncSettings() { }
++
++    private static SharedPreferences preferences() {
++        return App.get().getSharedPreferences("cloud-sync", Context.MODE_PRIVATE);
++    }
++
++    public static final class Options {
++        public final String baseUrl, token, username, nickname;
++        public final long userId;
++        public final boolean automatic, keeps, history, subscriptions, preferences, cookies;
++
++        public Options(String baseUrl, String token, String username, String nickname, long userId,
++                       boolean automatic, boolean keeps, boolean history, boolean subscriptions, boolean preferences, boolean cookies) {
++            this.baseUrl = normalize(baseUrl);
++            this.token = token == null ? "" : token;
++            this.username = username == null ? "" : username;
++            this.nickname = nickname == null ? "" : nickname;
++            this.userId = userId;
++            this.automatic = automatic;
++            this.keeps = keeps;
++            this.history = history;
++            this.subscriptions = subscriptions;
++            this.preferences = preferences;
++            this.cookies = cookies;
++        }
++
++        public boolean configured() { return !baseUrl.isEmpty() && !token.isEmpty(); }
++        public boolean loggedIn() { return !token.isEmpty(); }
++        public Set<String> kinds() {
++            Set<String> kinds = new HashSet<>();
++            if (keeps) kinds.add("keep");
++            if (history) kinds.add("history");
++            if (subscriptions) kinds.add("subscription");
++            if (preferences) kinds.add("preference");
++            if (cookies) kinds.add("cookie");
++            return kinds;
++        }
++        public String endpointKey() { return SyncDocument.hash(baseUrl + "\n" + userId + "\n" + username); }
++        public String fingerprint() {
++            return SyncDocument.hash(baseUrl + "\n" + token + "\n" + userId + "\n" + username + "\n"
++                    + automatic + keeps + history + subscriptions + preferences + cookies);
++        }
++    }
++
++    public static synchronized Options get() {
++        SharedPreferences p = preferences();
++        return new Options(
++                p.getString("baseUrl", ""), p.getString("token", ""),
++                p.getString("username", ""), p.getString("nickname", ""),
++                p.getLong("userId", 0),
++                p.getBoolean("automatic", true), p.getBoolean("keeps", true),
++                p.getBoolean("history", true), p.getBoolean("subscriptions", true),
++                p.getBoolean("preferences", true), p.getBoolean("cookies", false));
++    }
++
++    public static synchronized void save(Options options) {
++        if (options.configured() && options.kinds().isEmpty()) throw new IllegalArgumentException("SELECT_SYNC_DATA");
++        Options previous = get();
++        SharedPreferences.Editor edit = preferences().edit()
++                .putString("baseUrl", options.baseUrl).putString("token", options.token)
++                .putString("username", options.username).putString("nickname", options.nickname)
++                .putLong("userId", options.userId)
++                .putBoolean("automatic", options.automatic).putBoolean("keeps", options.keeps)
++                .putBoolean("history", options.history).putBoolean("subscriptions", options.subscriptions)
++                .putBoolean("preferences", options.preferences).putBoolean("cookies", options.cookies);
++        if (!previous.endpointKey().equals(options.endpointKey())) edit.remove("last_success");
++        if (!edit.commit()) throw new IllegalStateException("SETTINGS_SAVE_FAILED");
++        if (!previous.fingerprint().equals(options.fingerprint())) CloudSyncManager.get().configurationChanged();
++    }
++
++    /** Save login credentials, keeping existing data-kind preferences. */
++    public static synchronized void saveAccount(String baseUrl, String token, String username, String nickname, long userId) {
++        Options current = get();
++        save(new Options(baseUrl, token, username, nickname, userId, current.automatic,
++                current.keeps, current.history, current.subscriptions, current.preferences, current.cookies));
++    }
++
++    public static synchronized void updateKinds(boolean automatic, boolean keeps, boolean history, boolean subscriptions, boolean preferences, boolean cookies) {
++        Options current = get();
++        save(new Options(current.baseUrl, current.token, current.username, current.nickname, current.userId,
++                automatic, keeps, history, subscriptions, preferences, cookies));
++    }
++
++    public static synchronized void logout() {
++        Options current = get();
++        save(new Options(current.baseUrl, "", "", "", 0, current.automatic,
++                current.keeps, current.history, current.subscriptions, current.preferences, current.cookies));
++    }
++
++    static synchronized void invalidateSession() {
++        Options current = get();
++        if (current.token.isEmpty()) return;
++        save(new Options(current.baseUrl, "", current.username, current.nickname, current.userId,
++                current.automatic, current.keeps, current.history, current.subscriptions,
++                current.preferences, current.cookies));
++    }
++
++    public static synchronized String deviceId() {
++        SharedPreferences p = preferences();
++        String id = p.getString("device", "");
++        if (!id.isEmpty()) return id;
++        id = UUID.randomUUID().toString();
++        if (!p.edit().putString("device", id).commit()) throw new IllegalStateException("DEVICE_ID_SAVE_FAILED");
++        return id;
++    }
++
++    public static long lastSuccess() { return preferences().getLong("last_success", 0); }
++
++    static synchronized void succeeded(String endpoint) {
++        if (get().endpointKey().equals(endpoint))
++            preferences().edit().putLong("last_success", System.currentTimeMillis()).apply();
++    }
++
++    public static String normalize(String value) {
++        if (value == null || value.trim().isEmpty()) return "";
++        String v = value.trim();
++        while (v.endsWith("/")) v = v.substring(0, v.length() - 1);
++        if (!v.startsWith("http://") && !v.startsWith("https://")) v = "https://" + v;
++        if (v.contains("@")) throw new IllegalArgumentException("URL_CREDENTIALS_NOT_ALLOWED");
++        return v;
++    }
++
++    public static String docEndpoint(String baseUrl) { return normalize(baseUrl) + "/api/sync/doc"; }
++}
+diff --git a/app/src/main/java/com/fongmi/android/tv/sync/CloudSyncStore.java b/app/src/main/java/com/fongmi/android/tv/sync/CloudSyncStore.java
+new file mode 100644
+index 0000000..03b337f
+--- /dev/null
++++ b/app/src/main/java/com/fongmi/android/tv/sync/CloudSyncStore.java
+@@ -0,0 +1,309 @@
++package com.fongmi.android.tv.sync;
++
++import android.content.SharedPreferences;
++import android.os.Handler;
++import android.os.Looper;
++import android.util.AtomicFile;
++import android.util.Base64;
++import android.webkit.CookieManager;
++
++import com.fongmi.android.tv.App;
++import com.fongmi.android.tv.bean.Config;
++import com.fongmi.android.tv.bean.History;
++import com.fongmi.android.tv.bean.Keep;
++import com.fongmi.android.tv.db.AppDatabase;
++import com.github.catvod.utils.Prefers;
++import com.google.gson.Gson;
++import com.google.gson.JsonElement;
++import com.google.gson.JsonObject;
++
++import java.io.File;
++import java.io.FileOutputStream;
++import java.io.FileInputStream;
++import java.io.FileNotFoundException;
++import java.io.ByteArrayOutputStream;
++import java.io.IOException;
++import java.nio.charset.StandardCharsets;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.Map;
++import java.util.Objects;
++import java.util.Set;
++import java.util.concurrent.CountDownLatch;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.atomic.AtomicBoolean;
++import java.util.concurrent.atomic.AtomicReference;
++import java.util.function.BooleanSupplier;
++
++
++/** Direct DAO writes preserve cid ownership and compare the complete DB row inside a transaction. */
++final class CloudSyncStore implements SyncCoordinator.Store {
++    private static final Gson GSON = new Gson();
++    private final AppDatabase db;
++    private final CloudSyncSettings.Options options;
++    private final Set<String> kinds;
++    private final BooleanSupplier allowed;
++    private record Row(SyncDocument.Entry entry, String fingerprint, Object bean) { }
++    CloudSyncStore(AppDatabase db, CloudSyncSettings.Options options, BooleanSupplier allowed) { this.db = db; this.options = options; this.allowed = allowed; kinds = options.kinds(); }
++
++    static SyncCoordinator.Journal journal(File directory, String endpoint) {
++        return new SyncCoordinator.Journal() {
++            final AtomicFile file = new AtomicFile(new File(directory, endpoint + ".json"));
++            public SyncMerger.State read() throws IOException {
++                // openRead restores AtomicFile's backup after an interrupted write, even if base is absent.
++                try (FileInputStream input = file.openRead(); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
++                    byte[] buffer = new byte[8192];
++                    for (int count; (count = input.read(buffer)) != -1; ) {
++                        if (bytes.size() + count > 2L * SyncDocument.MAX_BYTES) throw new IOException("LOCAL_SYNC_STATE_TOO_LARGE");
++                        bytes.write(buffer, 0, count);
++                    }
++                    return SyncMerger.State.decode(bytes.toString(StandardCharsets.UTF_8.name()));
++                } catch (FileNotFoundException missing) {
++                    if (file.getBaseFile().exists() || new File(file.getBaseFile() + ".bak").exists()) throw missing;
++                    return new SyncMerger.State();
++                } catch (RuntimeException e) { throw new IOException("INVALID_LOCAL_SYNC_STATE"); }
++            }
++            public void write(SyncMerger.State state) throws IOException {
++                if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("SYNC_DIRECTORY_UNAVAILABLE");
++                FileOutputStream output = file.startWrite();
++                try { output.write(state.encode().getBytes(StandardCharsets.UTF_8)); file.finishWrite(output); }
++                catch (Exception e) { file.failWrite(output); throw new IOException("SYNC_STATE_SAVE_FAILED"); }
++            }
++        };
++    }
++    private static JsonObject fields(Object bean, String... names) {
++        JsonObject full = GSON.toJsonTree(bean).getAsJsonObject(), result = new JsonObject();
++        for (String name : names) if (full.has(name)) {
++            if (name.equals("vodPic") && !SyncDocument.portableSubscription(full.get(name).getAsString())) continue;
++            result.add(name, full.get(name).deepCopy());
++        }
++        return result;
++    }
++    private Map<String, Row> rows() {
++        Map<String, Row> result = new HashMap<>(); Map<Integer, Config> configs = new HashMap<>();
++        for (Config config : db.getConfigDao().findAll()) {
++            configs.put(config.getId(), config);
++            if (!options.subscriptions || !SyncDocument.portableSubscription(config.getUrl())) continue;
++            SyncDocument.Entry entry = new SyncDocument.Entry("subscription", SyncDocument.scope(config.getType(), config.getUrl()), "subscription",
++                    Math.max(1, config.getTime()), "", false, fields(config, "url", "type", "name"));
++            add(result, entry, config);
++        }
++        if (options.keeps) for (Keep keep : db.getKeepDao().findAll()) {
++            Config config = configs.get(keep.getCid());
++            if (keep.getType() == Keep.TYPE_VOD && config == null) continue;
++            String scope = keep.getType() == Keep.TYPE_VOD ? SyncDocument.scope(config.getType(), config.getUrl()) : "global";
++            SyncDocument.Entry entry = new SyncDocument.Entry("keep", scope, keep.getKey(), Math.max(1, keep.getCreateTime()), "", false,
++                    fields(keep, "type", "siteName", "vodName", "vodPic", "createTime")); add(result, entry, keep);
++        }
++        if (options.history) for (History history : db.getHistoryDao().findAll()) {
++            Config config = configs.get(history.getCid()); if (config == null) continue;
++            SyncDocument.Entry entry = new SyncDocument.Entry("history", SyncDocument.scope(config.getType(), config.getUrl()), history.getKey(), Math.max(1, history.getCreateTime()), "", false,
++                    fields(history, "vodName", "vodPic", "vodFlag", "vodRemarks", "createTime", "position", "duration", "opening", "ending", "openingSource", "endingSource"));
++            add(result, entry, history);
++        }
++        if (options.preferences) {
++            Map<String, ?> preferences = Prefers.getPrefers().getAll();
++            for (String key : SyncDocument.PREFERENCES) if (preferences.containsKey(key)) {
++                try {
++                    JsonObject value = new JsonObject(); value.add("value", GSON.toJsonTree(preferences.get(key)));
++                    SyncDocument.Entry entry = new SyncDocument.Entry("preference", "global", key, 0, "", false, value);
++                    result.put(entry.id(), new Row(entry, entry.fingerprint(), preferences.get(key)));
++                } catch (IllegalArgumentException invalid) {
++                    // A legacy or corrupt local value must not block all other sync data.
++                }
++            }
++        }
++        if (options.cookies) for (String host : SyncDocument.COOKIE_HOSTS) {
++            String cookie = CookieManager.getInstance().getCookie("https://" + host + "/");
++            if (cookie == null || cookie.isEmpty()) continue;
++            JsonObject value = new JsonObject();
++            value.addProperty("value", Base64.encodeToString(cookie.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP));
++            try {
++                SyncDocument.Entry entry = new SyncDocument.Entry("cookie", "global", host, 0, "", false, value);
++                result.put(entry.id(), new Row(entry, entry.fingerprint(), cookie));
++            } catch (IllegalArgumentException tooLarge) {
++                // Skip unusually large cookie jars instead of failing history sync.
++            }
++        }
++        return result;
++    }
++    private static void add(Map<String, Row> rows, SyncDocument.Entry entry, Object bean) {
++        rows.put(entry.id(), new Row(entry, SyncDocument.hash(SyncDocument.canonical(GSON.toJsonTree(bean))), bean));
++    }
++    private static SyncCoordinator.Snapshot view(Map<String, Row> rows) {
++        Map<String, SyncDocument.Entry> entries = new HashMap<>(); Map<String, String> fingerprints = new HashMap<>();
++        rows.forEach((id, row) -> { entries.put(id, row.entry); fingerprints.put(id, row.fingerprint); });
++        return new SyncCoordinator.Snapshot(entries, fingerprints);
++    }
++    @Override public SyncCoordinator.Snapshot snapshot() {
++        AtomicReference<SyncCoordinator.Snapshot> result = new AtomicReference<>(); db.runInTransaction(() -> result.set(view(rows()))); return result.get();
++    }
++    @Override public SyncCoordinator.Applied apply(SyncDocument document, SyncCoordinator.Snapshot before) {
++        Set<String> settled = new HashSet<>(); int[] counts = new int[3];
++        AtomicReference<SyncCoordinator.Snapshot> committed = new AtomicReference<>();
++        db.runInTransaction(() -> {
++            if (!allowed.getAsBoolean() || !options.fingerprint().equals(CloudSyncSettings.get().fingerprint())) throw new IllegalStateException("SYNC_SETTINGS_CHANGED");
++            Map<String, Row> current = rows();
++            // New subscriptions must exist before matching remote progress to their local IDs.
++            for (String kind : new String[]{"subscription", "keep", "history"}) {
++                if (!kinds.contains(kind)) continue;
++                for (SyncDocument.Entry entry : document.entries.values()) {
++                    if (!entry.kind.equals(kind)) continue;
++                    String id = entry.id(); Row row = current.get(id);
++                    if (!Objects.equals(before.fingerprints.get(id), row == null ? null : row.fingerprint)) { counts[2]++; continue; }
++                    if (row != null && !entry.deleted && entry.fingerprint().equals(row.entry.fingerprint())) { settled.add(id); continue; }
++                    int action = write(entry, row);
++                    if (action < 0) { counts[2]++; continue; }
++                    settled.add(id); if (action > 0) counts[entry.deleted ? 1 : 0]++;
++                }
++            }
++            // Capture before releasing the DB lock: a player write after commit must remain a new edit.
++            committed.set(view(rows()));
++        });
++        Map<String, SyncDocument.Entry> afterEntries = new HashMap<>(committed.get().entries);
++        Map<String, String> afterFingerprints = new HashMap<>(committed.get().fingerprints);
++        if (options.preferences || options.cookies)
++            applyPreferences(document, before, settled, counts, afterEntries, afterFingerprints);
++        return new SyncCoordinator.Applied(new SyncCoordinator.Snapshot(afterEntries, afterFingerprints), settled, counts[0], counts[1], counts[2]);
++    }
++    private Config config(String scope) {
++        for (Config config : db.getConfigDao().findAll()) if (scope.equals(SyncDocument.scope(config.getType(), config.getUrl()))) return config;
++        return null;
++    }
++    /** Returns -1 for a collision/unavailable scope, 0 for no mutation, 1 for mutation. */
++    private int write(SyncDocument.Entry entry, Row current) {
++        switch (entry.kind) {
++            case "subscription": {
++                if (entry.deleted) {
++                    // Imported subscriptions are never removed automatically: this could be the active source.
++                    // The tombstone remains in the cloud and prevents importing it onto an empty device again.
++                    return current == null ? 0 : -1;
++                }
++                JsonObject value = entry.value;
++                String url = value.get("url").getAsString(); int type = value.get("type").getAsInt();
++                if (!SyncDocument.portableSubscription(url) || type < 0 || type > 2 || !entry.scope.equals(SyncDocument.scope(type, url))) return -1;
++                Config config = config(entry.scope);
++                if (config == null) {
++                    config = new Config(); config.setType(type); config.setUrl(url); config.setTime(0);
++                    config.setName(string(value, "name")); db.getConfigDao().insert(config);
++                } else { config.setName(string(value, "name")); db.getConfigDao().update(config); }
++                return 1;
++            }
++            case "keep": {
++                if (entry.deleted) {
++                    if (current == null) return 0;
++                    Keep keep = (Keep) current.bean;
++                    if (keep.getType() == Keep.TYPE_DISCOVER) db.getKeepDao().deleteDiscover(keep.getKey());
++                    else if (keep.getType() == Keep.TYPE_LIVE) db.getKeepDao().delete(keep.getKey());
++                    else db.getKeepDao().delete(keep.getCid(), keep.getKey());
++                    return 1;
++                }
++                int type = entry.value.get("type").getAsInt();
++                if (type < 0 || type > 2) return -1;
++                Config config = type == Keep.TYPE_VOD ? config(entry.scope) : null;
++                if (type == Keep.TYPE_VOD ? config == null : !entry.scope.equals("global")) return -1;
++                for (Keep other : db.getKeepDao().findAll()) if (entry.key.equals(other.getKey()) && (current == null || other.getCid() != ((Keep) current.bean).getCid() || other.getType() != type)) return -1;
++                Keep keep = GSON.fromJson(entry.value, Keep.class); keep.setKey(entry.key); keep.setCid(config == null ? 0 : config.getId());
++                db.getKeepDao().insertOrUpdate(keep); return 1;
++            }
++            case "history": {
++                if (entry.deleted) {
++                    if (current == null) return 0;
++                    History history = (History) current.bean; db.getHistoryDao().delete(history.getCid(), history.getKey()); return 1;
++                }
++                Config config = config(entry.scope); if (config == null) return -1;
++                for (History other : db.getHistoryDao().findAll()) if (entry.key.equals(other.getKey()) && other.getCid() != config.getId()) return -1;
++                JsonObject raw = current == null ? GSON.toJsonTree(new History()).getAsJsonObject() : GSON.toJsonTree(current.bean).getAsJsonObject();
++                entry.value.entrySet().forEach(e -> raw.add(e.getKey(), e.getValue().deepCopy()));
++                // Decoder, speed, scale and the old device's ephemeral episode URL never cross devices.
++                History history = GSON.fromJson(raw, History.class); history.setKey(entry.key); history.setCid(config.getId());
++                history.setEpisodeUrl(""); // Match the imported episode label and resolve a fresh local source URL.
++                db.getHistoryDao().insertOrUpdate(history); return 1;
++            }
++            default: return -1;
++        }
++    }
++    private void applyPreferences(SyncDocument document, SyncCoordinator.Snapshot before, Set<String> settled, int[] counts,
++                                  Map<String, SyncDocument.Entry> afterEntries, Map<String, String> afterFingerprints) {
++        CountDownLatch done = new CountDownLatch(1); AtomicReference<Throwable> failure = new AtomicReference<>();
++        AtomicBoolean cookiesChanged = new AtomicBoolean();
++        Runnable action = () -> {
++            try {
++                if (!allowed.getAsBoolean() || !options.fingerprint().equals(CloudSyncSettings.get().fingerprint())) return;
++                SharedPreferences preferences = Prefers.getPrefers(); Map<String, ?> current = preferences.getAll();
++                SharedPreferences.Editor edit = preferences.edit(); Set<String> accepted = new HashSet<>(); int changed = 0, deleted = 0;
++                Map<String, SyncDocument.Entry> appliedValues = new HashMap<>();
++                CookieManager cookieManager = options.cookies ? CookieManager.getInstance() : null;
++                for (SyncDocument.Entry entry : document.entries.values()) {
++                    if (!entry.kind.equals("preference") && !entry.kind.equals("cookie")) continue;
++                    if (entry.kind.equals("preference") && !options.preferences) continue;
++                    if (entry.kind.equals("cookie") && !options.cookies) continue;
++                    if (entry.kind.equals("cookie")) {
++                        String url = "https://" + entry.key + "/";
++                        String existing = cookieManager.getCookie(url);
++                        JsonObject value = new JsonObject();
++                        if (existing != null && !existing.isEmpty()) value.addProperty("value",
++                                Base64.encodeToString(existing.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP));
++                        String fingerprint = existing == null || existing.isEmpty() ? null
++                                : SyncDocument.hash(SyncDocument.canonical(value));
++                        if (!Objects.equals(fingerprint, before.fingerprints.get(entry.id()))) { counts[2]++; continue; }
++                        if (entry.deleted) {
++                            // Never clear a provider's full cookie jar from a remote deletion.
++                            counts[2]++; continue;
++                        }
++                        String incoming;
++                        try {
++                            incoming = new String(Base64.decode(entry.value.get("value").getAsString(), Base64.NO_WRAP),
++                                    StandardCharsets.UTF_8);
++                        } catch (IllegalArgumentException invalid) { counts[2]++; continue; }
++                        if (!incoming.equals(existing)) {
++                            String domain = entry.key.substring(entry.key.indexOf('.') + 1);
++                            for (String pair : incoming.split(";\\s*")) {
++                                if (!pair.contains("=")) continue;
++                                String name = pair.substring(0, pair.indexOf('=')).trim();
++                                if (name.isEmpty()) continue;
++                                String attributes = name.startsWith("__Host-") ? "; Path=/; Secure"
++                                        : "; Domain=." + domain + "; Path=/; Secure";
++                                cookieManager.setCookie(url, pair.trim() + attributes);
++                            }
++                            cookiesChanged.set(true);
++                            changed++;
++                        }
++                        accepted.add(entry.id());
++                        appliedValues.put(entry.id(), entry);
++                        continue;
++                    }
++                    JsonObject value = new JsonObject(); if (current.containsKey(entry.key)) value.add("value", GSON.toJsonTree(current.get(entry.key)));
++                    String fingerprint = current.containsKey(entry.key) ? SyncDocument.hash(SyncDocument.canonical(value)) : null;
++                    if (!Objects.equals(fingerprint, before.fingerprints.get(entry.id()))) { counts[2]++; continue; }
++                    if (entry.deleted) { if (current.containsKey(entry.key)) { edit.remove(entry.key); deleted++; } }
++                    else {
++                        JsonElement setting = entry.value.get("value");
++                        try { SyncPreferences.put(edit, entry.key, setting); }
++                        catch (IllegalArgumentException invalid) { counts[2]++; continue; }
++                        if (!entry.fingerprint().equals(fingerprint)) changed++;
++                        appliedValues.put(entry.id(), new SyncDocument.Entry(
++                                "preference", "global", entry.key, entry.revision, entry.device, false,
++                                SyncPreferences.normalized(entry.key, setting)));
++                    }
++                    accepted.add(entry.id());
++                }
++                if (!edit.commit()) throw new IllegalStateException("SYNC_PREFERENCES_SAVE_FAILED");
++                settled.addAll(accepted); counts[0] += changed; counts[1] += deleted;
++                for (String id : accepted) {
++                    SyncDocument.Entry applied = appliedValues.get(id);
++                    if (applied == null) { afterEntries.remove(id); afterFingerprints.remove(id); }
++                    else { afterEntries.put(id, applied); afterFingerprints.put(id, applied.fingerprint()); }
++                }
++            } catch (Throwable error) { failure.set(error); }
++            finally { done.countDown(); }
++        };
++        if (Looper.myLooper() == Looper.getMainLooper()) action.run(); else new Handler(Looper.getMainLooper()).post(action);
++        try { if (!done.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("SYNC_PREFERENCES_TIMEOUT"); }
++        catch (InterruptedException error) { Thread.currentThread().interrupt(); throw new IllegalStateException("SYNC_CANCELED"); }
++        if (failure.get() != null) throw new IllegalStateException("SYNC_PREFERENCES_FAILED", failure.get());
++        if (cookiesChanged.get() && Looper.myLooper() != Looper.getMainLooper())
++            CookieManager.getInstance().flush();
++    }
++    private static String string(JsonObject value, String key) { return value.has(key) && !value.get(key).isJsonNull() ? value.get(key).getAsString() : ""; }
++}
+diff --git a/app/src/main/java/com/fongmi/android/tv/sync/CloudTransport.java b/app/src/main/java/com/fongmi/android/tv/sync/CloudTransport.java
+new file mode 100644
+index 0000000..c345526
+--- /dev/null
++++ b/app/src/main/java/com/fongmi/android/tv/sync/CloudTransport.java
+@@ -0,0 +1,118 @@
++package com.fongmi.android.tv.sync;
++
++import java.io.ByteArrayOutputStream;
++import java.io.IOException;
++import java.io.InputStream;
++import java.nio.charset.StandardCharsets;
++import java.util.concurrent.TimeUnit;
++
++import okhttp3.Call;
++import okhttp3.HttpUrl;
++import okhttp3.MediaType;
++import okhttp3.OkHttpClient;
++import okhttp3.Request;
++import okhttp3.RequestBody;
++import okhttp3.Response;
++
++/**
++ * Cloud HTTP transport for SyncCoordinator. The server exposes GET/PUT /api/sync/doc
++ * with a strong ETag (revision) and If-Match conditional writes (412 on conflict).
++ */
++public final class CloudTransport implements SyncCoordinator.Remote {
++    private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
++    private final OkHttpClient client;
++    private final HttpUrl endpoint;
++    private final String token;
++    private volatile Call active;
++    private volatile boolean canceled;
++
++    public CloudTransport(String baseUrl, String token) {
++        this(new OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
++                .writeTimeout(20, TimeUnit.SECONDS).callTimeout(30, TimeUnit.SECONDS)
++                .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build(),
++                CloudSyncSettings.docEndpoint(baseUrl), token);
++    }
++
++    CloudTransport(OkHttpClient client, String endpoint, String token) {
++        this.client = client.newBuilder().followRedirects(false).followSslRedirects(false).build();
++        this.endpoint = HttpUrl.get(endpoint);
++        this.token = token == null ? "" : token;
++    }
++
++    public void cancel() { canceled = true; Call call = active; if (call != null) call.cancel(); }
++
++    private Request.Builder request() throws IOException {
++        if (canceled || Thread.currentThread().isInterrupted()) throw new IOException("SYNC_CANCELED");
++        return new Request.Builder().url(endpoint)
++                .header("Cache-Control", "no-cache")
++                .header("Accept", "application/json")
++                .header("Authorization", "Bearer " + token);
++    }
++
++    private Response execute(Request request) throws IOException {
++        Call call = client.newCall(request);
++        active = call;
++        if (canceled) call.cancel();
++        return call.execute();
++    }
++
++    private static boolean usableEtag(String value) {
++        if (value == null || value.startsWith("W/")) return false;
++        if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
++            for (int i = 1; i < value.length() - 1; i++) {
++                char c = value.charAt(i);
++                if (c != 0x21 && (c < 0x23 || c > 0x7e)) return false;
++            }
++            return true;
++        }
++        return value.matches("[A-Za-z0-9._~-]+");
++    }
++
++    @Override
++    public SyncCoordinator.Fetched get() throws IOException {
++        try (Response response = execute(request().get().build())) {
++            if (response.code() == 404) return new SyncCoordinator.Fetched(new SyncDocument(), null, false);
++            if (response.code() == 401 || response.code() == 403) throw new SyncCoordinator.Failure("AUTH_FAILED");
++            if (response.code() != 200) throw new SyncCoordinator.Failure("HTTP_" + response.code());
++            String etag = response.header("ETag");
++            if (!usableEtag(etag)) throw new SyncCoordinator.Failure("SERVER_NO_STRONG_ETAG");
++            if (response.body() == null || response.body().contentLength() > SyncDocument.MAX_BYTES)
++                throw new SyncCoordinator.Failure("INVALID_REMOTE_DOCUMENT");
++            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
++            try (InputStream input = response.body().byteStream()) {
++                byte[] buffer = new byte[8192];
++                for (int count; (count = input.read(buffer)) != -1; ) {
++                    if (bytes.size() + count > SyncDocument.MAX_BYTES)
++                        throw new SyncCoordinator.Failure("REMOTE_DOCUMENT_TOO_LARGE");
++                    bytes.write(buffer, 0, count);
++                }
++            }
++            String text = bytes.toString(StandardCharsets.UTF_8.name());
++            try {
++                return new SyncCoordinator.Fetched(SyncDocument.decode(text), etag, true);
++            } catch (RuntimeException invalid) {
++                throw new SyncCoordinator.Failure("INVALID_REMOTE_DOCUMENT");
++            }
++        } finally {
++            active = null;
++        }
++    }
++
++    @Override
++    public boolean put(SyncDocument document, SyncCoordinator.Fetched fetched) throws IOException {
++        String etag = fetched.exists ? fetched.etag : "\"0\"";
++        if (!usableEtag(etag)) throw new SyncCoordinator.Failure("SERVER_NO_STRONG_ETAG");
++        Request.Builder builder = request()
++                .put(RequestBody.create(document.encode(), JSON))
++                .header("If-Match", etag);
++        try (Response response = execute(builder.build())) {
++            if (response.code() == 412) return false;
++            if (response.code() == 401 || response.code() == 403) throw new SyncCoordinator.Failure("AUTH_FAILED");
++            if (response.code() != 200 && response.code() != 201 && response.code() != 204)
++                throw new SyncCoordinator.Failure("HTTP_" + response.code());
++            return true;
++        } finally {
++            active = null;
++        }
++    }
++}
+diff --git a/app/src/main/java/com/fongmi/android/tv/sync/SyncDocument.java b/app/src/main/java/com/fongmi/android/tv/sync/SyncDocument.java
+index 81f9d90..fe33ffb 100644
+--- a/app/src/main/java/com/fongmi/android/tv/sync/SyncDocument.java
++++ b/app/src/main/java/com/fongmi/android/tv/sync/SyncDocument.java
+@@ -17,13 +17,15 @@ import okhttp3.HttpUrl;
+ public final class SyncDocument {
+     public static final int MAX_BYTES = 8 * 1024 * 1024;
+     public static final int MAX_RECORDS = 20_000;
+-    public static final Set<String> KINDS = Set.of("keep", "history", "subscription", "preference");
+-    public static final Set<String> PREFERENCES = Set.of("danmaku_show", "danmaku_text_scale", "danmaku_transparency");
++    public static final Set<String> KINDS = Set.of("keep", "history", "subscription", "preference", "cookie");
++    public static final Set<String> PREFERENCES = SyncPreferences.KEYS;
++    public static final Set<String> COOKIE_HOSTS = Set.of("pan.quark.cn", "pan.baidu.com", "drive.uc.cn");
+     private static final Map<String, Set<String>> FIELDS = Map.of(
+             "keep", Set.of("type", "siteName", "vodName", "vodPic", "createTime"),
+             "history", Set.of("vodName", "vodPic", "vodFlag", "vodRemarks", "createTime", "position", "duration", "opening", "ending", "openingSource", "endingSource"),
+             "subscription", Set.of("url", "type", "name"),
+-            "preference", Set.of("value"));
++            "preference", Set.of("value"),
++            "cookie", Set.of("value"));
+     public final Map<String, Entry> entries = new TreeMap<>();
+ 
+     public static final class Entry {
+@@ -39,6 +41,8 @@ public final class SyncDocument {
+                 throw new IllegalArgumentException("INVALID_SYNC_RECORD");
+             if (kind.equals("preference") && (!scope.equals("global") || !PREFERENCES.contains(key)))
+                 throw new IllegalArgumentException("UNSUPPORTED_SYNC_PREFERENCE");
++            if (kind.equals("cookie") && (!scope.equals("global") || !COOKIE_HOSTS.contains(key)))
++                throw new IllegalArgumentException("UNSUPPORTED_SYNC_COOKIE");
+             this.kind = kind; this.scope = scope; this.key = key; this.revision = revision;
+             this.device = device; this.deleted = deleted;
+             this.value = value == null ? new JsonObject() : value.deepCopy();
+@@ -80,14 +84,12 @@ public final class SyncDocument {
+                     || !portableSubscription(value.get("url").getAsString()) || !scope.equals(scope((int) type, value.get("url").getAsString()))) throw new IllegalArgumentException("INVALID_SUBSCRIPTION_SCOPE");
+         } else if (kind.equals("preference")) {
+             JsonElement setting = value.get("value");
+-            if (setting == null || !setting.isJsonPrimitive()) throw new IllegalArgumentException("INVALID_SYNC_PREFERENCE");
+-            if (key.equals("danmaku_show")) {
+-                if (!setting.getAsJsonPrimitive().isBoolean()) throw new IllegalArgumentException("INVALID_SYNC_PREFERENCE");
+-            } else {
+-                if (!setting.getAsJsonPrimitive().isNumber()) throw new IllegalArgumentException("INVALID_SYNC_PREFERENCE");
+-                float number = setting.getAsFloat(), low = key.equals("danmaku_text_scale") ? .5f : 0f, high = key.equals("danmaku_text_scale") ? 3f : .9f;
+-                if (!Float.isFinite(number) || number < low || number > high) throw new IllegalArgumentException("INVALID_SYNC_PREFERENCE");
+-            }
++            SyncPreferences.validate(key, setting);
++        } else if (kind.equals("cookie")) {
++            JsonElement item = value.get("value");
++            if (item == null || !item.isJsonPrimitive() || !item.getAsJsonPrimitive().isString()
++                    || item.getAsString().length() > 16384 || !item.getAsString().matches("[A-Za-z0-9+/]*={0,2}"))
++                throw new IllegalArgumentException("INVALID_SYNC_COOKIE");
+         }
+         for (var entry : value.entrySet()) {
+             String name = entry.getKey();
+diff --git a/app/src/main/java/com/fongmi/android/tv/sync/SyncPreferences.java b/app/src/main/java/com/fongmi/android/tv/sync/SyncPreferences.java
+new file mode 100644
+index 0000000..6354a7a
+--- /dev/null
++++ b/app/src/main/java/com/fongmi/android/tv/sync/SyncPreferences.java
+@@ -0,0 +1,104 @@
++package com.fongmi.android.tv.sync;
++
++import android.content.SharedPreferences;
++
++import com.google.gson.JsonElement;
++import com.google.gson.JsonObject;
++
++import java.util.HashSet;
++import java.util.Set;
++
++/** Explicit, portable preference allowlist. Credentials and device paths stay local. */
++final class SyncPreferences {
++    static final Set<String> BOOLEANS = Set.of(
++            "danmaku_load", "danmaku_auto", "danmaku_spider_first", "danmaku_show",
++            "danmaku_text_bold", "danmaku_show_scroll", "danmaku_show_top",
++            "danmaku_show_bottom", "danmaku_show_reverse", "danmaku_show_positioned",
++            "danmaku_show_subtitle", "danmaku_show_special", "subtitle_libass",
++            "mpv_gpu_next", "mpv_vulkan", "tunnel", "playback_clock", "caption",
++            "audio_pass_through", "audio_prefer", "video_prefer", "prefer_aac",
++            "av3a", "dv7_hevc", "dolby", "tv_light_theme", "incognito",
++            "adblock", "seek_accelerate", "community_skip_enabled", "zhuyin",
++            "toast_filter", "audio_effect_normalize", "boot_live", "across",
++            "change", "invert", "preload", "preload_next");
++    static final Set<String> FLOATS = Set.of(
++            "danmaku_text_scale", "danmaku_transparency", "danmaku_shadow_transparency",
++            "danmaku_stroke_width_multiplier", "danmaku_projection_offset_x",
++            "danmaku_projection_offset_y", "danmaku_projection_transparency",
++            "danmaku_scroll_area_ratio", "danmaku_line_spacing", "danmaku_scroll_gap_ratio",
++            "speed", "subtitle_text_size", "subtitle_position", "audio_effect_center",
++            "audio_effect_band_0", "audio_effect_band_1", "audio_effect_band_2",
++            "audio_effect_band_3", "audio_effect_band_4");
++    static final Set<String> INTS = Set.of(
++            "danmaku_style_mode", "danmaku_color_mode", "danmaku_max_on_screen",
++            "danmaku_max_scroll_lines", "danmaku_max_top_lines", "danmaku_max_bottom_lines",
++            "player_engine", "mpv_hdr", "mpv_anime4k", "render", "size", "scale",
++            "background", "wall", "wall_type", "tv_theme_mode", "theme_color",
++            "wall_color", "site_mode", "sync_mode", "tmdb_connection_mode",
++            "audio_effect_preset", "scale_live", "preload_next_size",
++            "preload_next_time", "preload_size", "preload_time");
++    static final Set<String> LONGS = Set.of(
++            "danmaku_duration", "danmaku_fixed_duration", "danmaku_time_offset");
++    static final Set<String> STRINGS = Set.of(
++            "danmaku_api_url", "danmaku_logvar_url", "doh", "ua", "keyword",
++            "hot", "tmdb_proxy_url", "detail_filter", "flag_filter",
++            "toast_filter_keys");
++    static final Set<String> KEYS = keys();
++
++    private SyncPreferences() { }
++
++    private static Set<String> keys() {
++        Set<String> keys = new HashSet<>();
++        keys.addAll(BOOLEANS); keys.addAll(FLOATS); keys.addAll(INTS);
++        keys.addAll(LONGS); keys.addAll(STRINGS);
++        return Set.copyOf(keys);
++    }
++
++    static void validate(String key, JsonElement value) {
++        if (value == null || !value.isJsonPrimitive() || !KEYS.contains(key))
++            throw new IllegalArgumentException("INVALID_SYNC_PREFERENCE");
++        var primitive = value.getAsJsonPrimitive();
++        try {
++            if (BOOLEANS.contains(key) && primitive.isBoolean()) return;
++            if (STRINGS.contains(key) && primitive.isString() && value.getAsString().length() <= 4096) return;
++            if (INTS.contains(key) && primitive.isNumber()) {
++                int number = value.getAsBigDecimal().intValueExact();
++                if (key.equals("theme_color") || key.equals("wall_color")
++                        || (number >= -1_000_000 && number <= 1_000_000)) return;
++            }
++            if (LONGS.contains(key) && primitive.isNumber()) {
++                long number = value.getAsBigDecimal().longValueExact();
++                if (number >= -86_400_000L && number <= 86_400_000L) return;
++            }
++            if (FLOATS.contains(key) && primitive.isNumber()) {
++                float number = value.getAsFloat();
++                if (!Float.isFinite(number)) throw new IllegalArgumentException("INVALID_SYNC_PREFERENCE");
++                if (key.equals("danmaku_text_scale") && number >= .5f && number <= 3f) return;
++                if (key.equals("danmaku_transparency") && number >= 0f && number <= .9f) return;
++                if (!key.equals("danmaku_text_scale") && !key.equals("danmaku_transparency")
++                        && Math.abs(number) <= 10_000f) return;
++            }
++        } catch (ArithmeticException ignored) { }
++        throw new IllegalArgumentException("INVALID_SYNC_PREFERENCE");
++    }
++
++    static void put(SharedPreferences.Editor edit, String key, JsonElement value) {
++        validate(key, value);
++        if (BOOLEANS.contains(key)) edit.putBoolean(key, value.getAsBoolean());
++        else if (FLOATS.contains(key)) edit.putFloat(key, value.getAsFloat());
++        else if (INTS.contains(key)) edit.putInt(key, value.getAsInt());
++        else if (LONGS.contains(key)) edit.putLong(key, value.getAsLong());
++        else edit.putString(key, value.getAsString());
++    }
++
++    static JsonObject normalized(String key, JsonElement value) {
++        validate(key, value);
++        JsonObject result = new JsonObject();
++        if (BOOLEANS.contains(key)) result.addProperty("value", value.getAsBoolean());
++        else if (FLOATS.contains(key)) result.addProperty("value", value.getAsFloat());
++        else if (INTS.contains(key)) result.addProperty("value", value.getAsInt());
++        else if (LONGS.contains(key)) result.addProperty("value", value.getAsLong());
++        else result.addProperty("value", value.getAsString());
++        return result;
++    }
++}
+diff --git a/app/src/main/java/com/fongmi/android/tv/ui/dialog/CloudSyncDialog.java b/app/src/main/java/com/fongmi/android/tv/ui/dialog/CloudSyncDialog.java
+new file mode 100644
+index 0000000..70da4df
+--- /dev/null
++++ b/app/src/main/java/com/fongmi/android/tv/ui/dialog/CloudSyncDialog.java
+@@ -0,0 +1,212 @@
++package com.fongmi.android.tv.ui.dialog;
++
++import android.content.Context;
++import android.text.InputType;
++import android.view.View;
++import android.widget.LinearLayout;
++import android.widget.Button;
++import android.widget.CompoundButton;
++import android.widget.ScrollView;
++import android.widget.TextView;
++
++import androidx.appcompat.app.AlertDialog;
++
++import com.fongmi.android.tv.R;
++import com.fongmi.android.tv.sync.CloudAccountApi;
++import com.fongmi.android.tv.sync.CloudSyncManager;
++import com.fongmi.android.tv.sync.CloudSyncSettings;
++import com.fongmi.android.tv.utils.ResUtil;
++import com.google.android.material.checkbox.MaterialCheckBox;
++import com.google.android.material.dialog.MaterialAlertDialogBuilder;
++import com.google.android.material.progressindicator.LinearProgressIndicator;
++import com.google.android.material.textfield.TextInputEditText;
++import com.google.android.material.textfield.TextInputLayout;
++
++/** Cloud account login and sync form, shared by TV and mobile. */
++public final class CloudSyncDialog {
++    private CloudSyncDialog() { }
++
++    public static AlertDialog show(Context context, Runnable onChanged) {
++        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(context);
++        Context themed = builder.getContext();
++        CloudSyncSettings.Options saved = CloudSyncSettings.get();
++        LinearLayout form = new LinearLayout(themed);
++        form.setOrientation(LinearLayout.VERTICAL);
++        form.setPadding(ResUtil.dp2px(24), ResUtil.dp2px(8), ResUtil.dp2px(24), ResUtil.dp2px(8));
++
++        TextInputEditText server = field(themed, form, "服务器地址（HTTP 须写 http://）", saved.baseUrl,
++                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
++        TextInputEditText user = field(themed, form, "账号", saved.username,
++                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
++        TextInputEditText password = field(themed, form, "密码", "",
++                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
++        MaterialCheckBox keeps = check(themed, form, "同步收藏", saved.keeps);
++        MaterialCheckBox history = check(themed, form, "同步观看历史", saved.history);
++        MaterialCheckBox subscriptions = check(themed, form, "同步接口/源配置", saved.subscriptions);
++        MaterialCheckBox preferences = check(themed, form, "同步播放偏好", saved.preferences);
++        MaterialCheckBox cookies = check(themed, form, "同步夸克/百度/UC网盘登录状态", saved.cookies);
++        MaterialCheckBox automatic = check(themed, form, "自动同步", saved.automatic);
++
++        TextView risk = new TextView(themed);
++        risk.setText("使用 HTTP 时，账号密码和网盘 Cookie 会明文传输。建议改用 HTTPS；勾选网盘登录状态即同意同步这些敏感信息。");
++        form.addView(risk);
++        TextView status = new TextView(themed);
++        status.setText(saved.loggedIn() ? ("已登录: " + saved.username + "  " + accountSummary(saved)) : "未登录，请输入管理员创建的账号");
++        form.addView(status);
++        Button logout = new Button(themed);
++        logout.setText("退出登录");
++        logout.setVisibility(saved.loggedIn() ? View.VISIBLE : View.GONE);
++        form.addView(logout);
++        LinearProgressIndicator progress = new LinearProgressIndicator(themed);
++        progress.setIndeterminate(true);
++        progress.setVisibility(View.GONE);
++        form.addView(progress);
++        ScrollView scroll = new ScrollView(themed);
++        scroll.addView(form);
++
++        AlertDialog dialog = builder.setTitle("云同步账号")
++                .setView(scroll)
++                .setPositiveButton("登录", null)
++                .setNeutralButton("立即同步", null)
++                .setNegativeButton(R.string.dialog_negative, null)
++                .show();
++
++        CompoundButton.OnCheckedChangeListener saveChoice = (button, checked) -> {
++            if (!CloudSyncSettings.get().loggedIn()) return;
++            try {
++                CloudSyncSettings.updateKinds(automatic.isChecked(), keeps.isChecked(), history.isChecked(),
++                        subscriptions.isChecked(), preferences.isChecked(), cookies.isChecked());
++            } catch (RuntimeException invalid) {
++                button.setChecked(!checked);
++                status.setText("至少选择一种同步内容");
++            }
++        };
++        for (MaterialCheckBox box : new MaterialCheckBox[]{keeps, history, subscriptions, preferences, cookies, automatic})
++            box.setOnCheckedChangeListener(saveChoice);
++        logout.setOnClickListener(v -> {
++            CloudSyncSettings.logout();
++            status.setText("已退出登录");
++            logout.setVisibility(View.GONE);
++            if (onChanged != null) onChanged.run();
++        });
++        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
++            if (!CloudSyncSettings.get().loggedIn()) { status.setText("请先登录"); return; }
++            try {
++                CloudSyncSettings.updateKinds(automatic.isChecked(), keeps.isChecked(), history.isChecked(),
++                        subscriptions.isChecked(), preferences.isChecked(), cookies.isChecked());
++            } catch (RuntimeException error) { status.setText("设置无效: " + error.getMessage()); return; }
++            busy(dialog, progress, status, true);
++            CloudSyncManager.get().sync(result -> {
++                if (!dialog.isShowing()) return;
++                busy(dialog, progress, status, false);
++                status.setText(result.success ? "同步完成 (更新 " + result.updated + " / 删除 " + result.deleted
++                        + " / 跳过 " + result.skipped + ")" : "同步失败: " + friendly(result.error));
++            });
++        });
++
++        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
++            if (!validate(server, user, password, status)) return;
++            busy(dialog, progress, status, true);
++            CloudAccountApi.login(text(server), text(user), raw(password), new CloudAccountApi.Callback2() {
++                @Override public void onSuccess(CloudAccountApi.Account account) {
++                    if (!dialog.isShowing()) return;
++                    logout.setVisibility(View.VISIBLE);
++                    applyAccount(dialog, progress, status, onChanged, server, account, keeps, history, subscriptions, preferences, cookies, automatic);
++                }
++                @Override public void onError(String message) {
++                    if (!dialog.isShowing()) return;
++                    busy(dialog, progress, status, false); status.setText("登录失败: " + friendly(message));
++                }
++            });
++        });
++        return dialog;
++    }
++
++    private static void applyAccount(AlertDialog dialog, LinearProgressIndicator progress, TextView status, Runnable onChanged,
++                                     TextInputEditText server, CloudAccountApi.Account account,
++                                     MaterialCheckBox keeps, MaterialCheckBox history, MaterialCheckBox subscriptions,
++                                     MaterialCheckBox preferences, MaterialCheckBox cookies, MaterialCheckBox automatic) {
++        try {
++            CloudSyncSettings.saveAccount(text(server), account.token, account.username, account.nickname, account.userId);
++            CloudSyncSettings.updateKinds(automatic.isChecked(), keeps.isChecked(), history.isChecked(),
++                    subscriptions.isChecked(), preferences.isChecked(), cookies.isChecked());
++        } catch (RuntimeException e) {
++            busy(dialog, progress, status, false);
++            status.setText("保存设置失败: " + e.getMessage());
++            return;
++        }
++        if (onChanged != null) onChanged.run();
++        busy(dialog, progress, status, false);
++        status.setText("登录成功: " + account.username + "，正在同步...");
++        CloudSyncManager.get().sync(result -> {
++            if (!dialog.isShowing()) return;
++            status.setText(result.success
++                    ? "登录成功，同步完成 (更新 " + result.updated + " / 删除 " + result.deleted + " / 跳过 " + result.skipped + ")"
++                    : "登录成功，但同步失败: " + friendly(result.error));
++        });
++    }
++
++    private static boolean validate(TextInputEditText server, TextInputEditText user, TextInputEditText password, TextView status) {
++        String address = text(server);
++        if (address.isEmpty() || text(user).isEmpty() || raw(password).isEmpty()) {
++            status.setText("请填写服务器地址、账号和密码");
++            return false;
++        }
++        try {
++            okhttp3.HttpUrl url = okhttp3.HttpUrl.parse(CloudSyncSettings.normalize(address));
++            if (url == null || (!url.scheme().equals("https") && !url.scheme().equals("http"))
++                    || !url.username().isEmpty() || !url.password().isEmpty()) throw new IllegalArgumentException();
++        } catch (RuntimeException error) { status.setText("服务器地址无效"); return false; }
++        return true;
++    }
++
++    private static void busy(AlertDialog dialog, LinearProgressIndicator progress, TextView status, boolean on) {
++        progress.setVisibility(on ? View.VISIBLE : View.GONE);
++        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(!on);
++        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(!on);
++        if (on) status.setText("请稍候...");
++    }
++
++    private static String accountSummary(CloudSyncSettings.Options o) {
++        long last = CloudSyncSettings.lastSuccess();
++        return last > 0 ? ("上次同步 " + new java.text.SimpleDateFormat("MM-dd HH:mm").format(new java.util.Date(last))) : "";
++    }
++
++    private static String friendly(String code) {
++        if (code == null) return "未知错误";
++        return switch (code) {
++            case "NETWORK_ERROR", "SYNC_NETWORK_OR_STORAGE_ERROR" -> "网络错误，请检查服务器地址和连通性";
++            case "AUTH_FAILED", "HTTP_401", "HTTP_403" -> "登录已失效或账号被禁用，请重新登录";
++            case "SYNC_BUSY" -> "正在同步中，请稍后再试";
++            default -> code;
++        };
++    }
++
++    private static String text(TextInputEditText input) { return input.getText() == null ? "" : input.getText().toString().trim(); }
++    private static String raw(TextInputEditText input) { return input.getText() == null ? "" : input.getText().toString(); }
++
++    private static TextInputEditText field(Context context, LinearLayout parent, String hint, String value, int type) {
++        TextInputLayout layout = new TextInputLayout(context);
++        layout.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE);
++        layout.setHint(hint);
++        TextInputEditText input = new TextInputEditText(layout.getContext());
++        input.setSingleLine(true);
++        input.setInputType(type);
++        input.setText(value);
++        layout.addView(input, new TextInputLayout.LayoutParams(-1, -2));
++        if ((type & InputType.TYPE_MASK_VARIATION) == InputType.TYPE_TEXT_VARIATION_PASSWORD)
++            layout.setEndIconMode(TextInputLayout.END_ICON_PASSWORD_TOGGLE);
++        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
++        params.bottomMargin = ResUtil.dp2px(8);
++        parent.addView(layout, params);
++        return input;
++    }
++
++    private static MaterialCheckBox check(Context context, LinearLayout parent, String label, boolean checked) {
++        MaterialCheckBox box = new MaterialCheckBox(context);
++        box.setText(label);
++        box.setChecked(checked);
++        parent.addView(box);
++        return box;
++    }
++}
+diff --git a/app/src/main/java/com/fongmi/android/tv/ui/dialog/InterfacePickerDialog.java b/app/src/main/java/com/fongmi/android/tv/ui/dialog/InterfacePickerDialog.java
+new file mode 100644
+index 0000000..b1460c3
+--- /dev/null
++++ b/app/src/main/java/com/fongmi/android/tv/ui/dialog/InterfacePickerDialog.java
+@@ -0,0 +1,117 @@
++package com.fongmi.android.tv.ui.dialog;
++
++import android.content.Context;
++import android.view.View;
++import android.widget.LinearLayout;
++import android.widget.ProgressBar;
++import android.widget.ScrollView;
++import android.widget.TextView;
++
++import androidx.appcompat.app.AlertDialog;
++
++import com.fongmi.android.tv.App;
++import com.fongmi.android.tv.R;
++import com.fongmi.android.tv.sync.CloudAccountApi;
++import com.fongmi.android.tv.sync.CloudSyncSettings;
++import com.fongmi.android.tv.utils.ResUtil;
++import com.google.android.material.dialog.MaterialAlertDialogBuilder;
++import com.google.gson.JsonArray;
++import com.google.gson.JsonElement;
++import com.google.gson.JsonObject;
++import com.google.gson.JsonParser;
++
++import java.io.IOException;
++
++import okhttp3.Call;
++import okhttp3.Callback;
++import okhttp3.Response;
++
++/** Selects an administrator-maintained interface from the configured tvserver. */
++public final class InterfacePickerDialog {
++    public interface Listener { void onPicked(String name, String url); }
++    private InterfacePickerDialog() { }
++
++    public static AlertDialog show(Context context, Listener listener) {
++        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(context);
++        Context themed = builder.getContext();
++        LinearLayout box = new LinearLayout(themed);
++        box.setOrientation(LinearLayout.VERTICAL);
++        box.setPadding(ResUtil.dp2px(20), ResUtil.dp2px(12), ResUtil.dp2px(20), ResUtil.dp2px(8));
++        TextView status = new TextView(themed);
++        status.setText("正在拉取接口列表...");
++        ProgressBar progress = new ProgressBar(themed);
++        progress.setIndeterminate(true);
++        box.addView(status);
++        box.addView(progress);
++        ScrollView scroll = new ScrollView(themed);
++        LinearLayout list = new LinearLayout(themed);
++        list.setOrientation(LinearLayout.VERTICAL);
++        scroll.addView(list);
++        int listHeight = Math.min((int) (themed.getResources().getDisplayMetrics().heightPixels * .55f),
++                ResUtil.dp2px(480));
++        box.addView(scroll, new LinearLayout.LayoutParams(-1, listHeight));
++        AlertDialog dialog = builder.setTitle("从服务器拉取接口").setView(box)
++                .setNegativeButton(R.string.dialog_negative, null).show();
++
++        CloudSyncSettings.Options account = CloudSyncSettings.get();
++        if (!account.loggedIn() || account.baseUrl.isEmpty()) {
++            progress.setVisibility(View.GONE);
++            status.setText("请先在云同步中登录并填写服务器地址");
++            return dialog;
++        }
++        CloudAccountApi.fetchInterfaces(account.baseUrl, account.token, new Callback() {
++            @Override public void onFailure(Call call, IOException error) {
++                App.post(() -> {
++                    if (!dialog.isShowing()) return;
++                    progress.setVisibility(View.GONE);
++                    status.setText("拉取失败，请检查服务器连接");
++                });
++            }
++
++            @Override public void onResponse(Call call, Response response) {
++                String body = "";
++                try (response) {
++                    if (response.body() != null) body = response.body().string();
++                } catch (IOException ignored) { }
++                final int code = response.code();
++                final String content = body;
++                App.post(() -> {
++                    if (!dialog.isShowing()) return;
++                    progress.setVisibility(View.GONE);
++                    try {
++                        JsonObject root = JsonParser.parseString(content).getAsJsonObject();
++                        if (code != 200 || root.get("code").getAsInt() != 0)
++                            throw new IllegalArgumentException("HTTP " + code);
++                        JsonArray items = root.getAsJsonArray("data");
++                        if (items == null || items.isEmpty()) {
++                            status.setText("服务器尚未配置可用接口");
++                            return;
++                        }
++                        int displayed = 0;
++                        for (JsonElement element : items) {
++                            JsonObject item = element.getAsJsonObject();
++                            String name = item.get("name").getAsString().trim();
++                            String url = item.get("url").getAsString().trim();
++                            if (name.isEmpty() || okhttp3.HttpUrl.parse(url) == null) continue;
++                            TextView row = new TextView(themed);
++                            row.setText(name + "\n" + url);
++                            row.setTextSize(14);
++                            row.setFocusable(true);
++                            row.setClickable(true);
++                            row.setBackgroundResource(android.R.drawable.list_selector_background);
++                            int padding = ResUtil.dp2px(10);
++                            row.setPadding(padding, padding, padding, padding);
++                            row.setOnClickListener(v -> { listener.onPicked(name, url); dialog.dismiss(); });
++                            list.addView(row);
++                            displayed++;
++                        }
++                        status.setText(displayed == 0 ? "服务器接口地址无效" : "共 " + displayed + " 个接口");
++                    } catch (RuntimeException invalid) {
++                        status.setText("接口列表解析失败 (HTTP " + code + ")");
++                    }
++                });
++            }
++        });
++        return dialog;
++    }
++}
+diff --git a/app/src/mobile/java/com/fongmi/android/tv/ui/dialog/ConfigDialog.java b/app/src/mobile/java/com/fongmi/android/tv/ui/dialog/ConfigDialog.java
+index 787f4e8..1aad4b6 100644
+--- a/app/src/mobile/java/com/fongmi/android/tv/ui/dialog/ConfigDialog.java
++++ b/app/src/mobile/java/com/fongmi/android/tv/ui/dialog/ConfigDialog.java
+@@ -81,6 +81,11 @@ public class ConfigDialog extends BaseAlertDialog {
+     @Override
+     protected void initEvent() {
+         binding.choose.setEndIconOnClickListener(this::onChoose);
++        binding.fetch.setOnClickListener(v -> InterfacePickerDialog.show(requireContext(), (name, url) -> {
++            binding.name.setText(name);
++            binding.url.setText(url);
++            binding.url.setSelection(url.length());
++        }));
+         binding.url.addTextChangedListener(new CustomTextListener() {
+             @Override
+             public void onTextChanged(CharSequence s, int start, int before, int count) {
+diff --git a/app/src/mobile/java/com/fongmi/android/tv/ui/fragment/SettingFragment.java b/app/src/mobile/java/com/fongmi/android/tv/ui/fragment/SettingFragment.java
+index 76aaa3b..0260a1b 100644
+--- a/app/src/mobile/java/com/fongmi/android/tv/ui/fragment/SettingFragment.java
++++ b/app/src/mobile/java/com/fongmi/android/tv/ui/fragment/SettingFragment.java
+@@ -36,6 +36,8 @@ import com.fongmi.android.tv.setting.SourceSelectionSetting;
+ import com.fongmi.android.tv.source.SourceSelectionMode;
+ import com.fongmi.android.tv.ui.activity.HomeActivity;
+ import com.fongmi.android.tv.ui.base.BaseFragment;
++import com.fongmi.android.tv.sync.CloudSyncSettings;
++import com.fongmi.android.tv.ui.dialog.CloudSyncDialog;
+ import com.fongmi.android.tv.ui.dialog.ConfigDialog;
+ import com.fongmi.android.tv.ui.dialog.CloudflarePreferredDialog;
+ import com.fongmi.android.tv.ui.dialog.HistoryDialog;
+@@ -110,6 +112,12 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
+         mBinding.versionText.setText(BuildConfig.VERSION_NAME);
+         setOtherText();
+         setCacheText();
++        refreshCloudSyncStatus();
++    }
++
++    private void refreshCloudSyncStatus() {
++        CloudSyncSettings.Options cloud = CloudSyncSettings.get();
++        mBinding.cloudSyncStatus.setText(cloud.loggedIn() ? cloud.username : "未登录");
+     }
+ 
+     private void setOtherText() {
+@@ -138,6 +146,9 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
+ 
+     @Override
+     protected void initEvent() {
++        mBinding.cloudSync.setOnClickListener(v -> {
++            CloudSyncDialog.show(requireContext(), this::refreshCloudSyncStatus);
++        });
+         mBinding.vod.setOnClickListener(this::onVod);
+         mBinding.doh.setOnClickListener(this::setDoh);
+         mBinding.ech.setOnClickListener(this::setEch);
+diff --git a/app/src/mobile/res/layout/dialog_config.xml b/app/src/mobile/res/layout/dialog_config.xml
+index 783d76a..d13ebd7 100644
+--- a/app/src/mobile/res/layout/dialog_config.xml
++++ b/app/src/mobile/res/layout/dialog_config.xml
+@@ -46,4 +46,11 @@
+             android:singleLine="true" />
+ 
+     </com.google.android.material.textfield.TextInputLayout>
++
++    <com.google.android.material.button.MaterialButton
++        android:id="@+id/fetch"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:layout_marginTop="8dp"
++        android:text="拉取接口 (wuxierj/TVBox)" />
+ </androidx.appcompat.widget.LinearLayoutCompat>
+\ No newline at end of file
+diff --git a/app/src/mobile/res/layout/fragment_setting.xml b/app/src/mobile/res/layout/fragment_setting.xml
+index 80acd77..905894f 100644
+--- a/app/src/mobile/res/layout/fragment_setting.xml
++++ b/app/src/mobile/res/layout/fragment_setting.xml
+@@ -27,6 +27,37 @@
+             android:paddingEnd="16dp"
+             android:paddingBottom="16dp">
+ 
++            <androidx.appcompat.widget.LinearLayoutCompat
++                android:id="@+id/cloudSync"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginBottom="12dp"
++                android:background="@drawable/shape_item"
++                android:gravity="center_vertical"
++                android:orientation="horizontal"
++                android:padding="12dp">
++
++                <com.google.android.material.textview.MaterialTextView
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:layout_weight="1"
++                    android:text="云同步 / 我的账号"
++                    android:textColor="@color/white"
++                    android:textSize="16sp" />
++
++                <com.google.android.material.textview.MaterialTextView
++                    android:id="@+id/cloudSyncStatus"
++                    android:layout_width="wrap_content"
++                    android:layout_height="wrap_content"
++                    android:ellipsize="end"
++                    android:maxWidth="160dp"
++                    android:singleLine="true"
++                    android:textColor="@color/white"
++                    android:textSize="13sp"
++                    tools:text="未登录" />
++
++            </androidx.appcompat.widget.LinearLayoutCompat>
++
+             <androidx.appcompat.widget.LinearLayoutCompat
+                 android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+diff --git a/app/src/test/java/com/fongmi/android/tv/sync/CloudSyncDocumentTest.java b/app/src/test/java/com/fongmi/android/tv/sync/CloudSyncDocumentTest.java
+new file mode 100644
+index 0000000..e7113ac
+--- /dev/null
++++ b/app/src/test/java/com/fongmi/android/tv/sync/CloudSyncDocumentTest.java
+@@ -0,0 +1,39 @@
++package com.fongmi.android.tv.sync;
++
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertThrows;
++
++import com.google.gson.JsonObject;
++import com.google.gson.JsonPrimitive;
++
++import org.junit.Test;
++
++public class CloudSyncDocumentTest {
++    @Test public void cookieRecordsAreLimitedToKnownDriveHosts() {
++        JsonObject value = new JsonObject();
++        value.addProperty("value", "c2Vzc2lvbj1hYmM=");
++        SyncDocument.Entry cookie = new SyncDocument.Entry(
++                "cookie", "global", "pan.quark.cn", 1, "device", false, value);
++        SyncDocument document = new SyncDocument();
++        document.entries.put(cookie.id(), cookie);
++        assertEquals(value.get("value").getAsString(),
++                SyncDocument.decode(document.encode()).entries.get(cookie.id()).value.get("value").getAsString());
++        assertThrows(IllegalArgumentException.class, () -> new SyncDocument.Entry(
++                "cookie", "global", "evil.example", 1, "device", false, value));
++    }
++
++    @Test public void portableSettingsRejectCredentialsAndWrongTypes() {
++        JsonObject value = new JsonObject();
++        value.addProperty("value", true);
++        new SyncDocument.Entry("preference", "global", "danmaku_auto", 1, "device", false, value);
++        assertThrows(IllegalArgumentException.class, () -> new SyncDocument.Entry(
++                "preference", "global", "browse_bridge_sk", 1, "device", false, value));
++        assertThrows(IllegalArgumentException.class, () -> new SyncDocument.Entry(
++                "preference", "global", "danmaku_duration", 1, "device", false, value));
++    }
++
++    @Test public void importedFloatIsNormalizedToStoredPreferenceType() {
++        JsonObject normalized = SyncPreferences.normalized("danmaku_text_scale", new JsonPrimitive(1));
++        assertEquals("1.0", normalized.get("value").toString());
++    }
++}
+diff --git a/docs/README.md b/docs/README.md
+index ede8e1e..ca98bb3 100644
+--- a/docs/README.md
++++ b/docs/README.md
+@@ -23,7 +23,7 @@
+ | 播放规格胶囊 | [展示内容、动效与元数据规则](playback-specs-capsule.md) |
+ | TV 界面 | [UI 改版与验收](ui-redesign/README.md) |
+ | 一起看 | [Syncplay 服务端、房间、TLS 与同步行为](syncplay.md) |
+-| 多设备同步 | [WebDAV 收藏、观看进度与冲突处理](webdav-sync.md) |
++| 多设备同步 | [WebDAV 收藏、观看进度与冲突处理](webdav-sync.md) · [tvserver 账号云同步](cloud-account-sync.md) · [账号同步验证](testing/reports/2026-12-01-cloud-account-sync/README.md) |
+ | 本地构建环境 | [工具链与构建说明](../LOCAL_BUILD_ENV.md) |
+ | 宣传素材 | [在线观看](https://ciallo0d000721.cc.cd/) · [X20 视频、封面与来源](media/README.md) · [旧版归档](archive/promotional-videos/README.md) · [X20 录制与发布验证](testing/reports/2026-11-29-promo-x20/README.md) |
+ 
+diff --git a/docs/cloud-account-sync.md b/docs/cloud-account-sync.md
+new file mode 100644
+index 0000000..d255d97
+--- /dev/null
++++ b/docs/cloud-account-sync.md
+@@ -0,0 +1,13 @@
++# 账号云同步
++
++TV 与手机版都可使用自建 tvserver 账号。管理员在服务端创建账号；APK 仅提供登录、退出和同步入口，没有注册功能。
++
++在“我的 → 云同步 / 我的账号”（手机版在设置页）输入服务器地址、账号和密码。服务器地址由用户填写，安装包不内置地址；使用 HTTP 时须输入完整的 `http://` 前缀，未写协议时默认 HTTPS。首次登录成功后立即同步；之后在应用前台约每 15 分钟检查一次，退出播放时也会尝试同步观看进度，应用转入后台时再尝试同步。登录页可点击“立即同步”手动重试。
++
++默认同步收藏、观看历史与续播位置、可移植接口订阅，以及常用播放、弹幕、界面和软件设置。网盘登录状态单独勾选后，同步夸克、百度、UC 的 WebView Cookie。Cookie 可能过期，过期后仍需重新扫码；不同网盘的页面或插件若使用别的登录存储方式，也需在该设备重新登录。同步不会上传账号密码、设备文件路径或完整偏好文件。
++
++来源配置按类型和地址识别；含账号令牌等敏感查询参数的来源地址不会自动同步。观看历史导入后会保留影片、集数和位置，但会在当前设备重新解析播放链接。服务器采用带 ETag 的条件写入，遇到并发修改会重试；本地网络操作均在后台线程执行。账号令牌失效后自动同步停止，重新登录即可继续。
++
++**安全提示：**使用 HTTP 时，登录密码、同步数据和勾选的网盘 Cookie 都会明文传输。登录窗口会显示提醒，网盘 Cookie 默认不勾选。正式使用建议给 tvserver 配置 HTTPS 反向代理。
++
++在来源配置窗口点击“拉取接口”，可选择 tvserver 管理后台启用的接口，选中后仍需保存来源配置。
+diff --git a/docs/testing/reports/2026-12-01-cloud-account-sync/README.md b/docs/testing/reports/2026-12-01-cloud-account-sync/README.md
+new file mode 100644
+index 0000000..6741382
+--- /dev/null
++++ b/docs/testing/reports/2026-12-01-cloud-account-sync/README.md
+@@ -0,0 +1,10 @@
++# tvserver 账号同步与 32 位构建验证
++
++- 基线：`wobuhui666/TV` 的 `ui/apple-tv-redesign` 分支，提交 `e780dc9507b38fd58929d4cbe40cf28d5ad2252b`。
++- 环境：Windows，JDK 21，Python 3.10，Android SDK 37.0，Gradle 9.1.0，AGP 9.0.1，Media3 固定提交 `342f6590e02ac390e0bd6b4488b8a1bff55747c1`。使用纯英文盘符映射 `T:` 构建，避免 Android AIDL 工具处理中文路径失败。
++- 32 位 TV Debug：`assembleLeanbackArmeabi_v7aDebug` 成功。APK 签名验证通过，原生库均为 `armeabi-v7a`，最低 Android API 24。
++- 云同步单测：`CloudSyncDocumentTest` 3 项通过，覆盖固定网盘域名、设置白名单及数值类型归一化。
++- 全量 TV 32 位单测：共 1467 项，7 项失败。4 项是 Windows 创建符号链接时抛出 `FileSystemException`；另 3 项是本地字幕文件名、中文文件重命名、更新包本地落盘行为的原有测试。其余 1460 项通过。测试结果位于本机 `app/build/reports/tests/testLeanbackArmeabi_v7aDebugUnitTest/`，不提交原始日志。
++- 服务端兼容性：检查了已部署 tvserver 的健康检查和 `/api/interfaces`，后者返回 21 个接口；核对了本地 tvserver 源码中的 `/api/login`、`/api/sync/doc` 与应用请求格式。
++
++当前没有可用的测试账号或已连接的 Android 设备，因此未完成真实登录、扫码网盘 Cookie 和跨设备续播的端到端验证。服务端仅提供 HTTP；登录窗口明确提醒密码与网盘 Cookie 的明文传输风险，网盘 Cookie 默认关闭。安装包没有预置服务地址。
+-- 
+2.55.0.windows.2
+

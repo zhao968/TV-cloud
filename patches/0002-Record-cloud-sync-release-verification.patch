@@ -1,0 +1,43 @@
+From 69936da78510ed84f0c8eccc6759924344724f1c Mon Sep 17 00:00:00 2001
+From: zhao968 <61102491+zhao968@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 14:16:45 +0800
+Subject: [PATCH 2/2] Record cloud sync release verification
+
+---
+ app/src/mobile/res/layout/dialog_config.xml                  | 4 ++--
+ docs/testing/reports/2026-12-01-cloud-account-sync/README.md | 4 +++-
+ 2 files changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/app/src/mobile/res/layout/dialog_config.xml b/app/src/mobile/res/layout/dialog_config.xml
+index d13ebd7..7a9f422 100644
+--- a/app/src/mobile/res/layout/dialog_config.xml
++++ b/app/src/mobile/res/layout/dialog_config.xml
+@@ -52,5 +52,5 @@
+         android:layout_width="match_parent"
+         android:layout_height="wrap_content"
+         android:layout_marginTop="8dp"
+-        android:text="拉取接口 (wuxierj/TVBox)" />
+-</androidx.appcompat.widget.LinearLayoutCompat>
+\ No newline at end of file
++        android:text="从云同步服务器拉取接口" />
++</androidx.appcompat.widget.LinearLayoutCompat>
+diff --git a/docs/testing/reports/2026-12-01-cloud-account-sync/README.md b/docs/testing/reports/2026-12-01-cloud-account-sync/README.md
+index 6741382..02845e9 100644
+--- a/docs/testing/reports/2026-12-01-cloud-account-sync/README.md
++++ b/docs/testing/reports/2026-12-01-cloud-account-sync/README.md
+@@ -1,9 +1,11 @@
+ # tvserver 账号同步与 32 位构建验证
+ 
+-- 基线：`wobuhui666/TV` 的 `ui/apple-tv-redesign` 分支，提交 `e780dc9507b38fd58929d4cbe40cf28d5ad2252b`。
++- 测试代码提交：`2e652c8`。基线是 `wobuhui666/TV` 的 `ui/apple-tv-redesign` 分支提交 `e780dc9507b38fd58929d4cbe40cf28d5ad2252b`。
+ - 环境：Windows，JDK 21，Python 3.10，Android SDK 37.0，Gradle 9.1.0，AGP 9.0.1，Media3 固定提交 `342f6590e02ac390e0bd6b4488b8a1bff55747c1`。使用纯英文盘符映射 `T:` 构建，避免 Android AIDL 工具处理中文路径失败。
+ - 32 位 TV Debug：`assembleLeanbackArmeabi_v7aDebug` 成功。APK 签名验证通过，原生库均为 `armeabi-v7a`，最低 Android API 24。
++- 32 位并存 Release：`assembleLeanbackArmeabi_v7aRelease` 与 Release lint 成功。包名 `com.zhao968.android.tv`，版本 `588 / 5.8.7-cloud1`；`zipalign` 和 APK v2 签名校验通过，38 个原生库均为 `armeabi-v7a`。交付文件 `TV-cloud-sync-32bit-5.8.7.apk` 的 SHA-256 是 `8F649D42CC756B30D4668D8D51A3A70EC2664C15D69576DA7736A91E45FD9632`。
+ - 云同步单测：`CloudSyncDocumentTest` 3 项通过，覆盖固定网盘域名、设置白名单及数值类型归一化。
++- 补充检查：`compileMobileArmeabi_v7aDebugJavaWithJavac` 成功；定向重跑 `CloudSyncDocumentTest` 成功。
+ - 全量 TV 32 位单测：共 1467 项，7 项失败。4 项是 Windows 创建符号链接时抛出 `FileSystemException`；另 3 项是本地字幕文件名、中文文件重命名、更新包本地落盘行为的原有测试。其余 1460 项通过。测试结果位于本机 `app/build/reports/tests/testLeanbackArmeabi_v7aDebugUnitTest/`，不提交原始日志。
+ - 服务端兼容性：检查了已部署 tvserver 的健康检查和 `/api/interfaces`，后者返回 21 个接口；核对了本地 tvserver 源码中的 `/api/login`、`/api/sync/doc` 与应用请求格式。
+ 
+-- 
+2.55.0.windows.2
+
