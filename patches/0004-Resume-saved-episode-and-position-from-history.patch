@@ -1,0 +1,277 @@
+From 6e2f4000f29369192a67d7d4a307e903b9ce610a Mon Sep 17 00:00:00 2001
+From: zhao968 <61102491+zhao968@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 13:32:19 +0800
+Subject: [PATCH] Resume saved episode and position from history
+
+---
+ .../tv/ui/activity/LibraryDetailActivity.java |  7 +++--
+ .../tv/ui/activity/LibraryNavigation.java     |  2 +-
+ .../activity/LibraryResourcesController.java  |  4 +++
+ .../android/tv/ui/activity/VideoActivity.java |  6 +++++
+ .../tv/playback/vod/VodHistoryPolicy.java     |  7 ++++-
+ .../playback/vod/VodPlaybackController.java   | 13 +++++++++
+ .../android/tv/sync/CloudSyncStore.java       |  2 +-
+ .../tv/ui/activity/HistoryActivity.java       |  2 +-
+ .../android/tv/ui/activity/VideoActivity.java |  4 +++
+ .../tv/playback/vod/VodHistoryPolicyTest.java | 27 +++++++++++++++++++
+ .../source/ExplicitEpisodeSelectionTest.java  | 15 +++++++++++
+ docs/cloud-account-sync.md                    |  2 +-
+ .../2026-12-01-cloud-account-sync/README.md   |  8 ++++++
+ 13 files changed, 92 insertions(+), 7 deletions(-)
+
+diff --git a/app/src/leanback/java/com/fongmi/android/tv/ui/activity/LibraryDetailActivity.java b/app/src/leanback/java/com/fongmi/android/tv/ui/activity/LibraryDetailActivity.java
+index 8cc15f5..0f4b502 100644
+--- a/app/src/leanback/java/com/fongmi/android/tv/ui/activity/LibraryDetailActivity.java
++++ b/app/src/leanback/java/com/fongmi/android/tv/ui/activity/LibraryDetailActivity.java
+@@ -877,7 +877,7 @@ public final class LibraryDetailActivity extends BaseActivity implements Library
+ 
+     private EpisodeTarget episodeTarget() {
+         if (movie()) return null;
+-        if (key == null && selectedEpisode == null && history != null && !history.getEpisodeUrl().isEmpty()) {
++        if (key == null && selectedEpisode == null && history != null && !history.getVodRemarks().isEmpty()) {
+             originalEpisodeSelection = true;
+             return EpisodeTarget.of(history.getEpisode(), originalSource == null ? null : MediaMatcher.identity(originalSource).getSeason());
+         }
+@@ -951,7 +951,10 @@ public final class LibraryDetailActivity extends BaseActivity implements Library
+         if (incoming != null && (!Objects.equals(incoming.getMediaSeason(), playSeason)
+                 || !Objects.equals(incoming.getMediaEpisode(), playNumber))) incoming = null;
+         if (incoming != null && originalEpisodeSelection && (!source.getSiteKey().equals(incoming.getSiteKey())
+-                || !source.getId().equals(incoming.getVodId()) || !episode.getUrl().equals(incoming.getEpisodeUrl()))) incoming = null;
++                || !source.getId().equals(incoming.getVodId())
++                || !episode.getUrl().equals(incoming.getEpisodeUrl())
++                && (!flag.getFlag().equals(incoming.getVodFlag())
++                || !episode.getName().equals(incoming.getVodRemarks())))) incoming = null;
+         Intent intent = VideoActivity.libraryIntent(this, source, reference, playSeason, playNumber, flag, episode, incoming);
+         String token = linkPrefetch.handoff(reference, source, flag, episode);
+         if (!token.isEmpty()) intent.putExtra("libraryPrefetch", token);
+diff --git a/app/src/leanback/java/com/fongmi/android/tv/ui/activity/LibraryNavigation.java b/app/src/leanback/java/com/fongmi/android/tv/ui/activity/LibraryNavigation.java
+index 328249b..5be144e 100644
+--- a/app/src/leanback/java/com/fongmi/android/tv/ui/activity/LibraryNavigation.java
++++ b/app/src/leanback/java/com/fongmi/android/tv/ui/activity/LibraryNavigation.java
+@@ -32,7 +32,7 @@ public final class LibraryNavigation {
+ 
+     public static void history(Activity activity, History history) {
+         if (!ExperienceSettings.usesLibrary()) {
+-            VideoActivity.start(activity, history.getSiteKey(), history.getVodId(), history.getVodName(), history.getVodPic());
++            VideoActivity.resume(activity, history);
+             return;
+         }
+         LibraryDetailActivity.resume(activity, history);
+diff --git a/app/src/leanback/java/com/fongmi/android/tv/ui/activity/LibraryResourcesController.java b/app/src/leanback/java/com/fongmi/android/tv/ui/activity/LibraryResourcesController.java
+index 9e24a88..4237531 100644
+--- a/app/src/leanback/java/com/fongmi/android/tv/ui/activity/LibraryResourcesController.java
++++ b/app/src/leanback/java/com/fongmi/android/tv/ui/activity/LibraryResourcesController.java
+@@ -372,6 +372,10 @@ final class LibraryResourcesController {
+         flags.sort(Comparator.comparingInt(flag -> flag.getFlag().equals(flagName) ? 0 : 1));
+         if (previous && java.util.Objects.equals(history.getMediaSeason(), season)
+                 && java.util.Objects.equals(history.getMediaEpisode(), target.getNumber())) {
++            SmartSourceSelector.FlagSelection named = SmartSourceSelector.selectLibraryEpisode(source,
++                    history.getEpisodeUrl(), history.getVodRemarks(), flagName);
++            if (named != null && (target.matches(named.episode(), sourceSeason)
++                    || history.getVodRemarks().equals(named.episode().getName()))) return named;
+             SmartSourceSelector.FlagSelection saved = SmartSourceSelector.selectExplicitEpisode(source, history.getEpisodeUrl(), flagName);
+             if (saved != null && target.matches(saved.episode(), sourceSeason)) return saved;
+         }
+diff --git a/app/src/leanback/java/com/fongmi/android/tv/ui/activity/VideoActivity.java b/app/src/leanback/java/com/fongmi/android/tv/ui/activity/VideoActivity.java
+index 0b29081..48aa840 100644
+--- a/app/src/leanback/java/com/fongmi/android/tv/ui/activity/VideoActivity.java
++++ b/app/src/leanback/java/com/fongmi/android/tv/ui/activity/VideoActivity.java
+@@ -250,6 +250,12 @@ public class VideoActivity extends PlaybackActivity implements VodPlaybackHost,
+         activity.startActivity(intent);
+     }
+ 
++    public static void resume(Activity activity, History history) {
++        Intent intent = createIntent(activity, history.getSiteKey(), history.getVodId(), history.getVodName(), history.getVodPic());
++        intent.putExtra("history", history.toString());
++        activity.startActivity(intent);
++    }
++
+     public static void start(Activity activity, Vod item, View poster) {
+         start(activity, item.getSiteKey(), item, null, poster);
+     }
+diff --git a/app/src/main/java/com/fongmi/android/tv/playback/vod/VodHistoryPolicy.java b/app/src/main/java/com/fongmi/android/tv/playback/vod/VodHistoryPolicy.java
+index c298dc6..f7e3db9 100644
+--- a/app/src/main/java/com/fongmi/android/tv/playback/vod/VodHistoryPolicy.java
++++ b/app/src/main/java/com/fongmi/android/tv/playback/vod/VodHistoryPolicy.java
+@@ -13,6 +13,7 @@ import com.fongmi.android.tv.db.AppDatabase;
+ import com.fongmi.android.tv.event.RefreshEvent;
+ import com.fongmi.android.tv.player.skip.LegacySkipMigration;
+ import com.fongmi.android.tv.setting.Setting;
++import com.fongmi.android.tv.source.EpisodeTarget;
+ import com.fongmi.android.tv.sync.CloudSyncManager;
+ import com.fongmi.android.tv.utils.Task;
+ 
+@@ -89,7 +90,11 @@ public class VodHistoryPolicy {
+ 
+     public void updateEpisode(History history, Flag flag, Episode episode, boolean matchId) {
+         if (history == null || flag == null || episode == null) return;
+-        boolean match = matchId ? episode.getUrl().equals(history.getEpisodeUrl()) : episode.matchesName(history.getEpisode());
++        boolean match = matchId ? episode.getUrl().equals(history.getEpisodeUrl())
++                : !history.getEpisodeUrl().isEmpty() && episode.getUrl().equals(history.getEpisodeUrl())
++                || episode.matchesName(history.getEpisode())
++                || !history.isEpisodeLabelGenerated() && !episode.isGeneratedLabel()
++                && EpisodeTarget.of(history.getEpisode()).matches(episode);
+         if (!match) {
+             history.setPosition(C.TIME_UNSET);
+             history.setDuration(C.TIME_UNSET);
+diff --git a/app/src/main/java/com/fongmi/android/tv/playback/vod/VodPlaybackController.java b/app/src/main/java/com/fongmi/android/tv/playback/vod/VodPlaybackController.java
+index 39e003c..38eedf3 100644
+--- a/app/src/main/java/com/fongmi/android/tv/playback/vod/VodPlaybackController.java
++++ b/app/src/main/java/com/fongmi/android/tv/playback/vod/VodPlaybackController.java
+@@ -521,6 +521,19 @@ public class VodPlaybackController {
+             }
+             return;
+         }
++        History resume = state.getHistory();
++        if (resume.getPosition() > 0 && !resume.getVodRemarks().isEmpty()) {
++            SmartSourceSelector.FlagSelection saved = SmartSourceSelector.selectLibraryEpisode(item,
++                    resume.getEpisodeUrl(), resume.getVodRemarks(), resume.getVodFlag());
++            if (saved == null && !resume.isEpisodeLabelGenerated()) saved = SmartSourceSelector.selectFlag(item,
++                    EpisodeTarget.of(resume.getEpisode(), state.getMediaSeason()), resume.getVodFlag(), reliability);
++            if (saved != null) {
++                bindFlag(saved.flag());
++                selectEpisode(saved.episode());
++                if (resume.isRevSort()) reverseEpisode(true);
++                return;
++            }
++        }
+         if (item.getFlags().isEmpty()) {
+             fallbackPolicy.emptyFlag();
+         } else {
+diff --git a/app/src/main/java/com/fongmi/android/tv/sync/CloudSyncStore.java b/app/src/main/java/com/fongmi/android/tv/sync/CloudSyncStore.java
+index eadddba..e610a69 100644
+--- a/app/src/main/java/com/fongmi/android/tv/sync/CloudSyncStore.java
++++ b/app/src/main/java/com/fongmi/android/tv/sync/CloudSyncStore.java
+@@ -105,7 +105,7 @@ final class CloudSyncStore implements SyncCoordinator.Store {
+         if (options.history) for (History history : db.getHistoryDao().findAll()) {
+             Config config = configs.get(history.getCid()); if (config == null) continue;
+             SyncDocument.Entry entry = new SyncDocument.Entry("history", SyncDocument.scope(config.getType(), config.getUrl()), history.getKey(), Math.max(1, history.getCreateTime()), "", false,
+-                    fields(history, "vodName", "vodPic", "vodFlag", "vodRemarks", "createTime", "position", "duration", "opening", "ending", "openingSource", "endingSource"));
++                    fields(history, "vodName", "vodPic", "vodFlag", "vodRemarks", "episodeLabelGenerated", "mediaRef", "mediaSeason", "mediaEpisode", "revSort", "revPlay", "createTime", "position", "duration", "opening", "ending", "openingSource", "endingSource"));
+             add(result, entry, history);
+         }
+         if (options.preferences) {
+diff --git a/app/src/mobile/java/com/fongmi/android/tv/ui/activity/HistoryActivity.java b/app/src/mobile/java/com/fongmi/android/tv/ui/activity/HistoryActivity.java
+index 3593c13..8d20d85 100644
+--- a/app/src/mobile/java/com/fongmi/android/tv/ui/activity/HistoryActivity.java
++++ b/app/src/mobile/java/com/fongmi/android/tv/ui/activity/HistoryActivity.java
+@@ -85,7 +85,7 @@ public class HistoryActivity extends BaseActivity implements HistoryAdapter.OnCl
+ 
+     @Override
+     public void onItemClick(History item) {
+-        VideoActivity.start(this, item.getSiteKey(), item.getVodId(), item.getVodName(), item.getVodPic());
++        VideoActivity.resume(this, item);
+     }
+ 
+     @Override
+diff --git a/app/src/mobile/java/com/fongmi/android/tv/ui/activity/VideoActivity.java b/app/src/mobile/java/com/fongmi/android/tv/ui/activity/VideoActivity.java
+index bbf9551..148865c 100644
+--- a/app/src/mobile/java/com/fongmi/android/tv/ui/activity/VideoActivity.java
++++ b/app/src/mobile/java/com/fongmi/android/tv/ui/activity/VideoActivity.java
+@@ -162,6 +162,10 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
+         activity.startActivity(intent);
+     }
+ 
++    public static void resume(Activity activity, History history) {
++        cast(activity, history);
++    }
++
+     public static void start(Activity activity, Vod item) {
+         start(activity, item.getSiteKey(), item, null);
+     }
+diff --git a/app/src/test/java/com/fongmi/android/tv/playback/vod/VodHistoryPolicyTest.java b/app/src/test/java/com/fongmi/android/tv/playback/vod/VodHistoryPolicyTest.java
+index b52e539..4944647 100644
+--- a/app/src/test/java/com/fongmi/android/tv/playback/vod/VodHistoryPolicyTest.java
++++ b/app/src/test/java/com/fongmi/android/tv/playback/vod/VodHistoryPolicyTest.java
+@@ -19,6 +19,33 @@ import java.lang.reflect.Method;
+ 
+ public class VodHistoryPolicyTest {
+ 
++    @Test
++    public void shouldResumeImportedHistoryByEpisodeNameAfterItsUrlWasCleared() {
++        History history = new History();
++        history.setVodRemarks("Episode 4");
++        history.setEpisodeUrl("");
++        history.setPosition(240_000);
++        history.setDuration(1_800_000);
++
++        new VodHistoryPolicy().updateEpisode(history, Flag.create("line"), Episode.create("Episode 4", "fresh-url"));
++
++        assertEquals("fresh-url", history.getEpisodeUrl());
++        assertEquals(240_000, new VodHistoryPolicy().startPositionMs(history));
++    }
++
++    @Test
++    public void shouldResumeSameNumberedEpisodeWhenTheSourceRenamesItsLabelAndUrl() {
++        History history = new History();
++        history.setVodRemarks("Episode 4");
++        history.setEpisodeUrl("old-url");
++        history.setPosition(240_000);
++        history.setDuration(1_800_000);
++
++        new VodHistoryPolicy().updateEpisode(history, Flag.create("line"), Episode.create("第4集", "fresh-url"));
++
++        assertEquals(240_000, new VodHistoryPolicy().startPositionMs(history));
++    }
++
+     @Test
+     public void shouldPreserveProgressOnlyForTheSameExplicitIdAndKeepGeneratedLabels() {
+         History history = new History();
+diff --git a/app/src/test/java/com/fongmi/android/tv/source/ExplicitEpisodeSelectionTest.java b/app/src/test/java/com/fongmi/android/tv/source/ExplicitEpisodeSelectionTest.java
+index cae811a..50e073c 100644
+--- a/app/src/test/java/com/fongmi/android/tv/source/ExplicitEpisodeSelectionTest.java
++++ b/app/src/test/java/com/fongmi/android/tv/source/ExplicitEpisodeSelectionTest.java
+@@ -112,6 +112,21 @@ public class ExplicitEpisodeSelectionTest {
+                 "vod_id=42&mobile_time=100&_client_ts=500||1080@720", "第4集", "line").episode());
+     }
+ 
++    @Test
++    public void shouldFindSyncedHistoryByNameAfterTheOldUrlWasRemoved() {
++        Episode saved = Episode.create("第4集", "new-url");
++        Vod source = vod(flag("line", Episode.create("第1集", "first"), saved));
++
++        assertSame(saved, SmartSourceSelector.selectLibraryEpisode(source, "", "第4集", "line").episode());
++    }
++
++    @Test
++    public void shouldRejectAmbiguousSyncedHistoryNamesOnTheSameLine() {
++        Vod source = vod(flag("line", Episode.create("第4集", "release-a"), Episode.create("第4集", "release-b")));
++
++        assertNull(SmartSourceSelector.selectLibraryEpisode(source, "", "第4集", "line"));
++    }
++
+     @Test
+     public void shouldRetainManualCollectionsAndVersionsAfterTheirUrlsRefresh() {
+         for (String name : List.of("第4-5集合并", "导演剪辑版", "上部", "04")) {
+diff --git a/docs/cloud-account-sync.md b/docs/cloud-account-sync.md
+index 841f7a3..c2a0702 100644
+--- a/docs/cloud-account-sync.md
++++ b/docs/cloud-account-sync.md
+@@ -6,7 +6,7 @@ TV 与手机版都可使用自建 tvserver 账号。管理员在服务端创建
+ 
+ 默认同步收藏、观看历史与续播位置、可移植接口订阅，以及常用播放、弹幕、界面和软件设置。网盘登录状态单独勾选后，同步夸克、百度、UC 的 WebView Cookie。Cookie 可能过期，过期后仍需重新扫码；不同网盘的页面或插件若使用别的登录存储方式，也需在该设备重新登录。同步不会上传账号密码、设备文件路径或完整偏好文件。
+ 
+-来源配置按类型和地址识别；含账号令牌等敏感查询参数的来源地址不会自动同步。观看历史导入后会保留影片、集数和位置，但会在当前设备重新解析播放链接。服务器采用带 ETag 的条件写入，遇到并发修改会重试；本地网络操作均在后台线程执行。账号令牌失效后自动同步停止，重新登录即可继续。
++来源配置按类型和地址识别；含账号令牌等敏感查询参数的来源地址不会自动同步。观看历史导入后会保留影片、线路、集数和位置，但会在当前设备重新解析播放链接。点击观看历史会按保存的集名或明确的集数找到原集，并从记录的时间点续播；同名不同文件无法唯一确认时不会套用错误的进度。服务器采用带 ETag 的条件写入，遇到并发修改会重试；本地网络操作均在后台线程执行。账号令牌失效后自动同步停止，重新登录即可继续。
+ 
+ 所选接口随来源记录同步。新设备登录时会立即切换到云端选中的来源；如果云端没有来源且本机也未配置点播接口，会从 tvserver 管理后台启用的接口中选取第一个可移植地址，完成配置并回传云端。已有本机接口不会被后台列表覆盖。接口加载失败或超时会显示提示，不会阻塞登录窗口。
+ 
+diff --git a/docs/testing/reports/2026-12-01-cloud-account-sync/README.md b/docs/testing/reports/2026-12-01-cloud-account-sync/README.md
+index 95596b7..6c7146b 100644
+--- a/docs/testing/reports/2026-12-01-cloud-account-sync/README.md
++++ b/docs/testing/reports/2026-12-01-cloud-account-sync/README.md
+@@ -18,3 +18,11 @@
+ - tvserver 本地兼容检查确认读取时保留来源的 `active` 标记。
+ - 定向验证：电视与手机版源码编译通过，同步模块 4 个测试类共 44 项通过；Release 构建及 lint 通过。仍无已连接 Android 设备，弹窗显示和真实账号同步尚待设备端确认。
+ - 升级包 `TV-cloud-sync-32bit-5.8.7-cloud2.apk`：包名 `com.zhao968.android.tv`，版本 `589 / 5.8.7-cloud2`；38 个 `.so` 均为 `armeabi-v7a`，APK 对齐与 v2 签名通过。签名证书与 cloud1 相同，可覆盖升级。SHA-256：`E9BDCD910C336A5C244A92BD6DC416355938FA6B9F377E7D21235BF6A3D96E30`。
++
++## 观看历史直接续播修复（2026-12-02）
++
++- 点击电视端或手机版观看历史时，将具体历史记录传入播放器。电视端资料库模式继续自动选源，并支持同步记录只有集名、没有旧播放链接的情况。
++- 先匹配原线路和集名或播放链接，再按明确的集数匹配。确认是同一集后保留观看位置；换集时清除旧位置。重复集名对应不同文件时拒绝猜测。
++- 云同步历史补充保存集数类型、媒体关联和排序信息，仍不传输设备上的临时播放链接。
++- JDK 21、Windows、32 位 TV Debug：VodHistoryPolicyTest 18 项、VodPlaybackControllerTest 8 项、ExplicitEpisodeSelectionTest 21 项，共 47 项通过。正式版 APK 590 / 5.8.7-cloud3 构建完成，38 个原生库均为 armeabi-v7a，zipalign 和 v2 签名验证通过。
++- 当前没有连接的 Android 设备和可用的同步账号，尚未实机验证点击历史后的画面定位与跨设备播放。
+-- 
+2.55.0.windows.2
+
