@@ -1,0 +1,72 @@
+From 51c2f3b9d5d711cdca1c08675c207c8385138bbe Mon Sep 17 00:00:00 2001
+From: zhao968 <61102491+zhao968@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 22:17:48 +0800
+Subject: [PATCH] Open player directly from watch history
+
+---
+ .../fongmi/android/tv/ui/activity/LibraryNavigation.java    | 6 +-----
+ .../android/tv/playback/vod/VodPlaybackController.java      | 2 +-
+ docs/cloud-account-sync.md                                  | 2 +-
+ .../testing/reports/2026-12-01-cloud-account-sync/README.md | 6 ++++++
+ 4 files changed, 9 insertions(+), 7 deletions(-)
+
+diff --git a/app/src/leanback/java/com/fongmi/android/tv/ui/activity/LibraryNavigation.java b/app/src/leanback/java/com/fongmi/android/tv/ui/activity/LibraryNavigation.java
+index 5be144e..f52c374 100644
+--- a/app/src/leanback/java/com/fongmi/android/tv/ui/activity/LibraryNavigation.java
++++ b/app/src/leanback/java/com/fongmi/android/tv/ui/activity/LibraryNavigation.java
+@@ -31,11 +31,7 @@ public final class LibraryNavigation {
+     }
+ 
+     public static void history(Activity activity, History history) {
+-        if (!ExperienceSettings.usesLibrary()) {
+-            VideoActivity.resume(activity, history);
+-            return;
+-        }
+-        LibraryDetailActivity.resume(activity, history);
++        VideoActivity.resume(activity, history);
+     }
+ 
+     public static void keep(Activity activity, Keep keep, View poster) {
+diff --git a/app/src/main/java/com/fongmi/android/tv/playback/vod/VodPlaybackController.java b/app/src/main/java/com/fongmi/android/tv/playback/vod/VodPlaybackController.java
+index 38eedf3..e0f835a 100644
+--- a/app/src/main/java/com/fongmi/android/tv/playback/vod/VodPlaybackController.java
++++ b/app/src/main/java/com/fongmi/android/tv/playback/vod/VodPlaybackController.java
+@@ -522,7 +522,7 @@ public class VodPlaybackController {
+             return;
+         }
+         History resume = state.getHistory();
+-        if (resume.getPosition() > 0 && !resume.getVodRemarks().isEmpty()) {
++        if (!resume.getVodRemarks().isEmpty()) {
+             SmartSourceSelector.FlagSelection saved = SmartSourceSelector.selectLibraryEpisode(item,
+                     resume.getEpisodeUrl(), resume.getVodRemarks(), resume.getVodFlag());
+             if (saved == null && !resume.isEpisodeLabelGenerated()) saved = SmartSourceSelector.selectFlag(item,
+diff --git a/docs/cloud-account-sync.md b/docs/cloud-account-sync.md
+index 76ab4c9..ea112a6 100644
+--- a/docs/cloud-account-sync.md
++++ b/docs/cloud-account-sync.md
+@@ -6,7 +6,7 @@ TV 与手机版都可使用自建 tvserver 账号。管理员在服务端创建
+ 
+ 默认同步收藏、观看历史与续播位置、可移植接口订阅，以及常用播放、弹幕、界面和软件设置。网盘登录状态单独勾选后，同步夸克、百度、UC 的 WebView Cookie。Cookie 可能过期，过期后仍需重新扫码；不同网盘的页面或插件若使用别的登录存储方式，也需在该设备重新登录。同步不会上传账号密码、设备文件路径或完整偏好文件。
+ 
+-来源配置按类型和地址识别；含账号令牌等敏感查询参数的来源地址不会自动同步。观看历史导入后会保留影片、线路、集数和位置，但会在当前设备重新解析播放链接。点击观看历史会按保存的集名或明确的集数找到原集，并从记录的时间点续播；同名不同文件无法唯一确认时不会套用错误的进度。服务器采用带 ETag 的条件写入，遇到并发修改会重试；本地网络操作均在后台线程执行。账号令牌失效后自动同步停止，重新登录即可继续。
++来源配置按类型和地址识别；含账号令牌等敏感查询参数的来源地址不会自动同步。观看历史导入后会保留影片、线路、集数和位置，但会在当前设备重新解析播放链接。点击观看历史会直接打开播放器，按保存的集名或明确的集数找到原集并自动从记录的时间点续播；同名不同文件无法唯一确认时不会套用错误的进度。服务器采用带 ETag 的条件写入，遇到并发修改会重试；本地网络操作均在后台线程执行。账号令牌失效后自动同步停止，重新登录即可继续。
+ 
+ 所选接口随来源记录同步。新设备登录时会立即切换到云端选中的来源；如果云端没有来源且本机也未配置点播接口，会从 tvserver 管理后台启用的接口中选取第一个可移植地址，完成配置并回传云端。已有本机接口不会被后台列表覆盖。接口加载失败或超时会显示提示，不会阻塞登录窗口。
+ 
+diff --git a/docs/testing/reports/2026-12-01-cloud-account-sync/README.md b/docs/testing/reports/2026-12-01-cloud-account-sync/README.md
+index bccb6b3..5411d1b 100644
+--- a/docs/testing/reports/2026-12-01-cloud-account-sync/README.md
++++ b/docs/testing/reports/2026-12-01-cloud-account-sync/README.md
+@@ -39,3 +39,9 @@
+ - 前台检查云端变化的间隔缩短为约 20 秒；后台实时拉取受 Android 进程生命周期限制。
+ - 修复同步历史导出包含媒体关联字段，但文档校验白名单未包含这些字段的问题，并新增往返验证测试。
+ - TV 32 位 Release 版本 `592 / 5.8.7-cloud5` 构建及 lintVital 通过，APK 对齐与 v2 签名验证通过。TV 与手机版源码以及 TV 单测源码编译通过；历史文档往返和错误类型拒绝检查通过。SHA-256：`D7E1D6C3F04B1DF695A6C0F722BAFEA55E52805F1569F980B1EA19CE40299092`。
++
++## 观看历史直达播放器（2026-12-04）
++
++- 电视端无论是否启用资料库模式，首页历史与历史列表均直接打开播放器，不再先进入资料库详情页要求再次选择来源。
++- 历史时间点为 0 时仍按保存的集名或集数选择原集；播放器自动解析当前来源并开始播放。来源失效时仍需用户处理播放错误。
++- TV 32 位 Release 版本 `593 / 5.8.7-cloud6` 构建及 lintVital 通过，手机版源码编译通过；APK 对齐、v2 签名和 38 个 armeabi-v7a 原生库检查通过。SHA-256：`364DD702A46A252F78C707AA7BBECFBFBC50D17DEEA3961C1D3350A290F26ACF`。当前无连接的 Android 设备，历史点击到实际画面起播仍需实机验证。
+-- 
+2.55.0.windows.2
+
