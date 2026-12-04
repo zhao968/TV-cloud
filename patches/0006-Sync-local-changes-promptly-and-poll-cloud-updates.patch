@@ -1,0 +1,385 @@
+From 504b827ee77920642f9a3fa10289bbc313aee472 Mon Sep 17 00:00:00 2001
+From: zhao968 <61102491+zhao968@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 21:41:56 +0800
+Subject: [PATCH] Sync local changes promptly and poll cloud updates
+
+---
+ .../main/java/com/fongmi/android/tv/App.java  | 17 ++++++++-
+ .../com/fongmi/android/tv/bean/Config.java    |  5 +++
+ .../com/fongmi/android/tv/bean/History.java   |  3 ++
+ .../java/com/fongmi/android/tv/bean/Keep.java |  5 +++
+ .../tv/playback/vod/VodHistoryPolicy.java     |  2 -
+ .../android/tv/sync/CloudSyncManager.java     | 38 ++++++++++++++++++-
+ .../fongmi/android/tv/sync/SyncDocument.java  |  6 ++-
+ .../android/tv/ui/custom/CustomWebView.java   |  4 ++
+ .../tv/sync/CloudSyncDocumentTest.java        | 21 ++++++++++
+ docs/cloud-account-sync.md                    |  2 +-
+ .../2026-12-01-cloud-account-sync/README.md   |  7 ++++
+ 11 files changed, 103 insertions(+), 7 deletions(-)
+
+diff --git a/app/src/main/java/com/fongmi/android/tv/App.java b/app/src/main/java/com/fongmi/android/tv/App.java
+index 3994e30..b519395 100644
+--- a/app/src/main/java/com/fongmi/android/tv/App.java
++++ b/app/src/main/java/com/fongmi/android/tv/App.java
+@@ -3,6 +3,7 @@ package com.fongmi.android.tv;
+ import android.app.Activity;
+ import android.app.Application;
+ import android.content.Context;
++import android.content.SharedPreferences;
+ import android.content.pm.PackageManager;
+ import android.os.Bundle;
+ import android.os.Handler;
+@@ -16,9 +17,11 @@ import com.fongmi.android.tv.utils.Notify;
+ import com.fongmi.android.tv.utils.GlideWarmup;
+ import com.fongmi.android.tv.utils.ToastFilter;
+ import com.fongmi.android.tv.sync.CloudSyncManager;
++import com.fongmi.android.tv.sync.SyncDocument;
+ import com.fongmi.android.tv.sync.WebDavSyncManager;
+ import com.fongmi.hook.Hook;
+ import com.github.catvod.Init;
++import com.github.catvod.utils.Prefers;
+ import com.google.gson.Gson;
+ 
+ public class App extends Application implements Application.ActivityLifecycleCallbacks {
+@@ -32,14 +35,22 @@ public class App extends Application implements Application.ActivityLifecycleCal
+     private volatile Activity activity;
+     private Hook hook;
+     private int startedActivities;
++    private final SharedPreferences.OnSharedPreferenceChangeListener cloudPreferenceChange =
++            (preferences, key) -> { if (key != null && SyncDocument.PREFERENCES.contains(key)) CloudSyncManager.get().onLocalChange("preference"); };
+     private final Runnable automaticSync = new Runnable() {
+         @Override public void run() {
+             if (startedActivities == 0) return;
+             WebDavSyncManager.get().maybeAutoSync();
+-            CloudSyncManager.get().maybeAutoSync();
+             handler.postDelayed(this, 15 * 60_000L);
+         }
+     };
++    private final Runnable cloudPolling = new Runnable() {
++        @Override public void run() {
++            if (startedActivities == 0) return;
++            CloudSyncManager.get().maybeAutoSync();
++            handler.postDelayed(this, 20_000L);
++        }
++    };
+     private final Runnable backgroundSync = () -> {
+         if (startedActivities == 0) {
+             WebDavSyncManager.get().maybeAutoSyncOnBackground();
+@@ -108,6 +119,7 @@ public class App extends Application implements Application.ActivityLifecycleCal
+         ToastFilter.install();
+         Notify.createChannel();
+         registerActivityLifecycleCallbacks(this);
++        Prefers.getPrefers().registerOnSharedPreferenceChangeListener(cloudPreferenceChange);
+         Init.setActivity(App::activity);
+         Init.setToast(text -> App.post(() -> Notify.show(text)));
+         Init.setDialog(com.fongmi.android.tv.ui.dialog.SpiderDialog::show);
+@@ -151,6 +163,8 @@ public class App extends Application implements Application.ActivityLifecycleCal
+         if (startedActivities++ == 0) {
+             handler.removeCallbacks(automaticSync);
+             handler.post(automaticSync);
++            handler.removeCallbacks(cloudPolling);
++            handler.post(cloudPolling);
+         }
+     }
+ 
+@@ -159,6 +173,7 @@ public class App extends Application implements Application.ActivityLifecycleCal
+         startedActivities = Math.max(0, startedActivities - 1);
+         if (startedActivities == 0) {
+             handler.removeCallbacks(automaticSync);
++            handler.removeCallbacks(cloudPolling);
+             // Activity changes and rotations may briefly have no started Activity.
+             handler.postDelayed(backgroundSync, 2_000L);
+         }
+diff --git a/app/src/main/java/com/fongmi/android/tv/bean/Config.java b/app/src/main/java/com/fongmi/android/tv/bean/Config.java
+index 7a8abb1..2f4fd4f 100644
+--- a/app/src/main/java/com/fongmi/android/tv/bean/Config.java
++++ b/app/src/main/java/com/fongmi/android/tv/bean/Config.java
+@@ -84,10 +84,12 @@ public class Config {
+ 
+     public static void delete(String url) {
+         AppDatabase.get().getConfigDao().delete(url);
++        com.fongmi.android.tv.sync.CloudSyncManager.get().onLocalChange("subscription");
+     }
+ 
+     public static void delete(String url, int type) {
+         AppDatabase.get().getConfigDao().delete(url, type);
++        com.fongmi.android.tv.sync.CloudSyncManager.get().onLocalChange("subscription");
+     }
+ 
+     public static Config vod() {
+@@ -262,12 +264,14 @@ public class Config {
+     public Config insert() {
+         if (isEmpty()) return this;
+         setId(Math.toIntExact(AppDatabase.get().getConfigDao().insert(this)));
++        com.fongmi.android.tv.sync.CloudSyncManager.get().onLocalChange("subscription");
+         return this;
+     }
+ 
+     public Config save() {
+         if (isEmpty()) return this;
+         AppDatabase.get().getConfigDao().insertOrUpdate(this);
++        com.fongmi.android.tv.sync.CloudSyncManager.get().onLocalChange("subscription");
+         return this;
+     }
+ 
+@@ -280,6 +284,7 @@ public class Config {
+ 
+     public void delete() {
+         AppDatabase.get().getConfigDao().delete(getUrl(), getType());
++        com.fongmi.android.tv.sync.CloudSyncManager.get().onLocalChange("subscription");
+         History.delete(getId());
+         Keep.delete(getId());
+     }
+diff --git a/app/src/main/java/com/fongmi/android/tv/bean/History.java b/app/src/main/java/com/fongmi/android/tv/bean/History.java
+index 69ddd85..04138df 100644
+--- a/app/src/main/java/com/fongmi/android/tv/bean/History.java
++++ b/app/src/main/java/com/fongmi/android/tv/bean/History.java
+@@ -164,6 +164,7 @@ public class History implements Diffable<History> {
+ 
+     public static void delete(int cid) {
+         AppDatabase.get().getHistoryDao().delete(cid);
++        com.fongmi.android.tv.sync.CloudSyncManager.get().onLocalChange("history");
+     }
+ 
+     public static void sync(List<History> targets) {
+@@ -451,11 +452,13 @@ public class History implements Diffable<History> {
+     public History save() {
+         updateTime = System.currentTimeMillis();
+         AppDatabase.get().getHistoryDao().insertOrUpdate(this);
++        com.fongmi.android.tv.sync.CloudSyncManager.get().onLocalChange("history");
+         return this;
+     }
+ 
+     public History delete() {
+         AppDatabase.get().getHistoryDao().delete(getCid(), getKey());
++        com.fongmi.android.tv.sync.CloudSyncManager.get().onLocalChange("history");
+         AppDatabase.get().getTrackDao().delete(getKey());
+         return this;
+     }
+diff --git a/app/src/main/java/com/fongmi/android/tv/bean/Keep.java b/app/src/main/java/com/fongmi/android/tv/bean/Keep.java
+index 31deede..80dc19f 100644
+--- a/app/src/main/java/com/fongmi/android/tv/bean/Keep.java
++++ b/app/src/main/java/com/fongmi/android/tv/bean/Keep.java
+@@ -71,6 +71,7 @@ public class Keep implements Diffable<Keep> {
+ 
+     public static void deleteAll() {
+         AppDatabase.get().getKeepDao().delete();
++        com.fongmi.android.tv.sync.CloudSyncManager.get().onLocalChange("keep");
+     }
+ 
+     public static void replaceSynced(List<Keep> targets) {
+@@ -83,10 +84,12 @@ public class Keep implements Diffable<Keep> {
+ 
+     public static void delete(int cid) {
+         AppDatabase.get().getKeepDao().delete(cid);
++        com.fongmi.android.tv.sync.CloudSyncManager.get().onLocalChange("keep");
+     }
+ 
+     public static void delete(String key) {
+         AppDatabase.get().getKeepDao().delete(key);
++        com.fongmi.android.tv.sync.CloudSyncManager.get().onLocalChange("keep");
+     }
+ 
+     public static List<Keep> getVod() {
+@@ -189,11 +192,13 @@ public class Keep implements Diffable<Keep> {
+ 
+     public void save() {
+         AppDatabase.get().getKeepDao().insertOrUpdate(this);
++        com.fongmi.android.tv.sync.CloudSyncManager.get().onLocalChange("keep");
+     }
+ 
+     public Keep delete() {
+         if (getType() == TYPE_DISCOVER) AppDatabase.get().getKeepDao().deleteDiscover(getKey());
+         else AppDatabase.get().getKeepDao().delete(getCid(), getKey());
++        com.fongmi.android.tv.sync.CloudSyncManager.get().onLocalChange("keep");
+         return this;
+     }
+ 
+diff --git a/app/src/main/java/com/fongmi/android/tv/playback/vod/VodHistoryPolicy.java b/app/src/main/java/com/fongmi/android/tv/playback/vod/VodHistoryPolicy.java
+index f7e3db9..8353a66 100644
+--- a/app/src/main/java/com/fongmi/android/tv/playback/vod/VodHistoryPolicy.java
++++ b/app/src/main/java/com/fongmi/android/tv/playback/vod/VodHistoryPolicy.java
+@@ -14,7 +14,6 @@ import com.fongmi.android.tv.event.RefreshEvent;
+ import com.fongmi.android.tv.player.skip.LegacySkipMigration;
+ import com.fongmi.android.tv.setting.Setting;
+ import com.fongmi.android.tv.source.EpisodeTarget;
+-import com.fongmi.android.tv.sync.CloudSyncManager;
+ import com.fongmi.android.tv.utils.Task;
+ 
+ import java.util.concurrent.TimeUnit;
+@@ -75,7 +74,6 @@ public class VodHistoryPolicy {
+             history.merge().save();
+             if (exit) {
+                 RefreshEvent.history();
+-                CloudSyncManager.get().maybeAutoSyncOnBackground();
+             }
+         });
+     }
+diff --git a/app/src/main/java/com/fongmi/android/tv/sync/CloudSyncManager.java b/app/src/main/java/com/fongmi/android/tv/sync/CloudSyncManager.java
+index 998e5a3..0aca82e 100644
+--- a/app/src/main/java/com/fongmi/android/tv/sync/CloudSyncManager.java
++++ b/app/src/main/java/com/fongmi/android/tv/sync/CloudSyncManager.java
+@@ -39,18 +39,51 @@ public final class CloudSyncManager {
+     private final Handler main = new Handler(Looper.getMainLooper());
+     private volatile CloudTransport active;
+     private volatile long lastAutomaticAttempt;
++    private boolean localDirty;
++    private int localFailures;
++    private long lastLocalAttempt;
++    private final Runnable localPush = this::pushLocalChanges;
+     private CloudSyncManager() { }
+     public static CloudSyncManager get() { return INSTANCE; }
+     public boolean isRunning() { return admission.isRunning(); }
+     public void cancel() { cancellation.incrementAndGet(); CloudTransport t = active; if (t != null) t.cancel(); }
+     void configurationChanged() { cancel(); lastAutomaticAttempt = 0; }
++    /** Called only after a local change has been saved. Never performs network work on the caller's thread. */
++    public void onLocalChange(String kind) {
++        CloudSyncSettings.Options options = CloudSyncSettings.get();
++        if (!options.automatic || !options.loggedIn() || !options.kinds().contains(kind)) return;
++        main.post(() -> {
++            localDirty = true;
++            scheduleLocalPush("history".equals(kind) ? 2_000L : 500L);
++        });
++    }
++    private void scheduleLocalPush(long delay) {
++        main.removeCallbacks(localPush);
++        long spacing = Math.max(0, lastLocalAttempt + 8_000L - System.currentTimeMillis());
++        main.postDelayed(localPush, Math.max(delay, spacing));
++    }
++    private void pushLocalChanges() {
++        if (!localDirty) return;
++        CloudSyncSettings.Options options = CloudSyncSettings.get();
++        if (!options.automatic || !options.loggedIn()) { localDirty = false; return; }
++        if (admission.isRunning()) return;
++        localDirty = false;
++        lastLocalAttempt = System.currentTimeMillis();
++        sync(result -> {
++            if (result.success) { localFailures = 0; return; }
++            boolean newerChange = localDirty;
++            localDirty = true;
++            localFailures = Math.min(localFailures + 1, 4);
++            scheduleLocalPush(newerChange ? 1_000L : Math.min(300_000L, 15_000L << localFailures));
++        });
++    }
+     public void maybeAutoSync() { maybeAutoSync(false); }
+     public void maybeAutoSyncOnBackground() { maybeAutoSync(true); }
+     private void maybeAutoSync(boolean background) {
+         CloudSyncSettings.Options options = CloudSyncSettings.get();
+         long now = System.currentTimeMillis();
+-        if (!options.automatic || !options.loggedIn() || (!background && now - CloudSyncSettings.lastSuccess() < 15 * 60_000L)
+-                || now - lastAutomaticAttempt < 60_000L || admission.isRunning()) return;
++        if (!options.automatic || !options.loggedIn() || (!background && now - CloudSyncSettings.lastSuccess() < 20_000L)
++                || now - lastAutomaticAttempt < 20_000L || admission.isRunning()) return;
+         lastAutomaticAttempt = now;
+         sync(null);
+     }
+@@ -189,6 +222,7 @@ public final class CloudSyncManager {
+     private void complete(Callback callback, Result result) {
+         Runnable pendingLogin = admission.finish();
+         if (pendingLogin != null) pendingLogin.run();
++        if (localDirty) scheduleLocalPush(1_000L);
+         deliver(callback, result);
+     }
+     private void deliver(Callback callback, Result result) {
+diff --git a/app/src/main/java/com/fongmi/android/tv/sync/SyncDocument.java b/app/src/main/java/com/fongmi/android/tv/sync/SyncDocument.java
+index 20eab0f..e3662ef 100644
+--- a/app/src/main/java/com/fongmi/android/tv/sync/SyncDocument.java
++++ b/app/src/main/java/com/fongmi/android/tv/sync/SyncDocument.java
+@@ -22,7 +22,7 @@ public final class SyncDocument {
+     public static final Set<String> COOKIE_HOSTS = Set.of("pan.quark.cn", "pan.baidu.com", "drive.uc.cn");
+     private static final Map<String, Set<String>> FIELDS = Map.of(
+             "keep", Set.of("type", "siteName", "vodName", "vodPic", "createTime"),
+-            "history", Set.of("vodName", "vodPic", "vodFlag", "vodRemarks", "createTime", "position", "duration", "opening", "ending", "openingSource", "endingSource"),
++            "history", Set.of("vodName", "vodPic", "vodFlag", "vodRemarks", "episodeLabelGenerated", "mediaRef", "mediaSeason", "mediaEpisode", "revSort", "revPlay", "createTime", "position", "duration", "opening", "ending", "openingSource", "endingSource"),
+             "subscription", Set.of("url", "type", "name", "active"),
+             "preference", Set.of("value"),
+             "cookie", Set.of("value"));
+@@ -75,6 +75,10 @@ public final class SyncDocument {
+             if (scope.equals("global")) throw new IllegalArgumentException("INVALID_HISTORY_SCOPE");
+             integer(value, "createTime"); integer(value, "position"); integer(value, "duration");
+             for (String boundary : new String[]{"opening", "ending"}) if (value.has(boundary)) integer(value, boundary);
++            for (String coordinate : new String[]{"mediaSeason", "mediaEpisode"}) if (value.has(coordinate)) integer(value, coordinate);
++            for (String flag : new String[]{"episodeLabelGenerated", "revSort", "revPlay"})
++                if (value.has(flag) && (!value.get(flag).isJsonPrimitive() || !value.get(flag).getAsJsonPrimitive().isBoolean()))
++                    throw new IllegalArgumentException("INVALID_HISTORY_FLAG");
+         } else if (kind.equals("keep")) {
+             long type = integer(value, "type"); integer(value, "createTime");
+             if (type < 0 || type > 2 || (type == 0 && scope.equals("global")) || (type != 0 && !scope.equals("global"))) throw new IllegalArgumentException("INVALID_KEEP_SCOPE");
+diff --git a/app/src/main/java/com/fongmi/android/tv/ui/custom/CustomWebView.java b/app/src/main/java/com/fongmi/android/tv/ui/custom/CustomWebView.java
+index 016ae86..941262a 100644
+--- a/app/src/main/java/com/fongmi/android/tv/ui/custom/CustomWebView.java
++++ b/app/src/main/java/com/fongmi/android/tv/ui/custom/CustomWebView.java
+@@ -133,6 +133,10 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
+             public void onPageFinished(WebView view, String url) {
+                 super.onPageFinished(view, url);
+                 if (stopped || url.equals(BLANK)) return;
++                String host = Uri.parse(url).getHost();
++                if (host != null && com.fongmi.android.tv.sync.SyncDocument.COOKIE_HOSTS.stream()
++                        .anyMatch(domain -> host.equals(domain) || host.endsWith("." + domain)))
++                    com.fongmi.android.tv.sync.CloudSyncManager.get().onLocalChange("cookie");
+                 evaluate(getScript(url), 0);
+             }
+ 
+diff --git a/app/src/test/java/com/fongmi/android/tv/sync/CloudSyncDocumentTest.java b/app/src/test/java/com/fongmi/android/tv/sync/CloudSyncDocumentTest.java
+index 5a0fef0..3a798b1 100644
+--- a/app/src/test/java/com/fongmi/android/tv/sync/CloudSyncDocumentTest.java
++++ b/app/src/test/java/com/fongmi/android/tv/sync/CloudSyncDocumentTest.java
+@@ -10,6 +10,27 @@ import com.google.gson.JsonPrimitive;
+ import org.junit.Test;
+ 
+ public class CloudSyncDocumentTest {
++    @Test public void historyCarriesEpisodeIdentityAndProgressAcrossDevices() {
++        JsonObject value = new JsonObject();
++        value.addProperty("vodName", "Series");
++        value.addProperty("vodRemarks", "Episode 4");
++        value.addProperty("episodeLabelGenerated", false);
++        value.addProperty("mediaRef", "tmdb:tv:42");
++        value.addProperty("mediaSeason", 1);
++        value.addProperty("mediaEpisode", 4);
++        value.addProperty("revSort", false);
++        value.addProperty("revPlay", false);
++        value.addProperty("createTime", 1L);
++        value.addProperty("position", 120_000L);
++        value.addProperty("duration", 1_800_000L);
++        String scope = SyncDocument.scope(0, "https://example.com/config.json");
++        SyncDocument.Entry entry = new SyncDocument.Entry("history", scope, "site@@@video@@@1", 1, "device", false, value);
++        SyncDocument document = new SyncDocument();
++        document.entries.put(entry.id(), entry);
++        assertEquals(4, SyncDocument.decode(document.encode()).entries.get(entry.id()).value.get("mediaEpisode").getAsInt());
++        value.addProperty("revPlay", "wrong");
++        assertThrows(IllegalArgumentException.class, () -> new SyncDocument.Entry("history", scope, "site@@@video@@@1", 1, "device", false, value));
++    }
+     @Test public void cookieRecordsAreLimitedToKnownDriveHosts() {
+         JsonObject value = new JsonObject();
+         value.addProperty("value", "c2Vzc2lvbj1hYmM=");
+diff --git a/docs/cloud-account-sync.md b/docs/cloud-account-sync.md
+index 306c6a9..76ab4c9 100644
+--- a/docs/cloud-account-sync.md
++++ b/docs/cloud-account-sync.md
+@@ -2,7 +2,7 @@
+ 
+ TV 与手机版都可使用自建 tvserver 账号。管理员在服务端创建账号；APK 仅提供登录、退出和同步入口，没有注册功能。
+ 
+-在“我的 → 云同步 / 我的账号”（手机版在设置页）输入服务器地址、账号和密码。服务器地址由用户填写，安装包不内置地址；使用 HTTP 时须输入完整的 `http://` 前缀，未写协议时默认 HTTPS。首次登录成功后立即同步并加载选中的接口，使观看历史按新接口立即显示；之后在应用前台约每 15 分钟检查一次，退出播放时也会尝试同步观看进度，应用转入后台时再尝试同步。登录页可点击“立即同步”手动重试。如果登录时上一轮自动同步尚未结束，登录同步会接续执行，不会以“正在同步中”直接失败。
++在“我的 → 云同步 / 我的账号”（手机版在设置页）输入服务器地址、账号和密码。服务器地址由用户填写，安装包不内置地址；使用 HTTP 时须输入完整的 `http://` 前缀，未写协议时默认 HTTPS。首次登录成功后立即同步并加载选中的接口，使观看历史按新接口立即显示；之后观看进度、接口、收藏和受支持的软件设置保存后会尽快在后台同步；连续进度更新会合并。应用在前台时约每 20 秒检查一次云端变化，网络失败后自动重试。登录页可点击“立即同步”手动重试。如果登录时上一轮自动同步尚未结束，登录同步会接续执行，不会以“正在同步中”直接失败。
+ 
+ 默认同步收藏、观看历史与续播位置、可移植接口订阅，以及常用播放、弹幕、界面和软件设置。网盘登录状态单独勾选后，同步夸克、百度、UC 的 WebView Cookie。Cookie 可能过期，过期后仍需重新扫码；不同网盘的页面或插件若使用别的登录存储方式，也需在该设备重新登录。同步不会上传账号密码、设备文件路径或完整偏好文件。
+ 
+diff --git a/docs/testing/reports/2026-12-01-cloud-account-sync/README.md b/docs/testing/reports/2026-12-01-cloud-account-sync/README.md
+index 6768185..bccb6b3 100644
+--- a/docs/testing/reports/2026-12-01-cloud-account-sync/README.md
++++ b/docs/testing/reports/2026-12-01-cloud-account-sync/README.md
+@@ -32,3 +32,10 @@
+ - 用户实测反馈：登录成功后立即显示“同步失败：正在同步中，请稍后再试”。原因是上一轮自动同步占用运行状态时，登录同步直接返回 `SYNC_BUSY`。
+ - 登录同步现在取消旧请求，并排队在旧任务完成后立即执行；自动同步仍按原规则防止重复执行。
+ - `CloudSyncAdmissionTest` 两项并发顺序测试通过；TV Debug Java 编译通过。Windows 上从中文工作目录启动 Gradle 单测会因测试类路径解析失败而报告 `ClassNotFoundException`，因此这两项测试在纯英文临时目录使用同一 JUnit 4.13.2 运行。正式版 APK 591 / 5.8.7-cloud4 构建与 lintVital 通过；38 个原生库均为 armeabi-v7a，APK 对齐和 v2 签名验证通过。SHA-256：`B56FE495B2C9C3C267016509C79384822488CA7EF5123F3979F29B7A337563A6`。真实账号登录与云端数据合并尚需设备验证。
++
++## 变更后即时同步（2026-12-04）
++
++- 历史、接口、收藏和受支持的软件设置保存后安排后台同步；网盘页面完成加载后检查对应 Cookie。播放进度请求合并并保持最短 8 秒间隔，失败后退避重试。
++- 前台检查云端变化的间隔缩短为约 20 秒；后台实时拉取受 Android 进程生命周期限制。
++- 修复同步历史导出包含媒体关联字段，但文档校验白名单未包含这些字段的问题，并新增往返验证测试。
++- TV 32 位 Release 版本 `592 / 5.8.7-cloud5` 构建及 lintVital 通过，APK 对齐与 v2 签名验证通过。TV 与手机版源码以及 TV 单测源码编译通过；历史文档往返和错误类型拒绝检查通过。SHA-256：`D7E1D6C3F04B1DF695A6C0F722BAFEA55E52805F1569F980B1EA19CE40299092`。
+-- 
+2.55.0.windows.2
+
