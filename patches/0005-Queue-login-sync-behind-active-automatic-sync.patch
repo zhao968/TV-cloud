@@ -1,0 +1,178 @@
+From afbed6086de9209218c47d77af335849829a94e1 Mon Sep 17 00:00:00 2001
+From: zhao968 <61102491+zhao968@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 21:05:25 +0800
+Subject: [PATCH] Queue login sync behind active automatic sync
+
+---
+ .../android/tv/sync/CloudSyncAdmission.java   | 25 +++++++++++
+ .../android/tv/sync/CloudSyncManager.java     | 15 ++++---
+ .../tv/sync/CloudSyncAdmissionTest.java       | 42 +++++++++++++++++++
+ docs/cloud-account-sync.md                    |  2 +-
+ .../2026-12-01-cloud-account-sync/README.md   |  6 +++
+ 5 files changed, 84 insertions(+), 6 deletions(-)
+ create mode 100644 app/src/main/java/com/fongmi/android/tv/sync/CloudSyncAdmission.java
+ create mode 100644 app/src/test/java/com/fongmi/android/tv/sync/CloudSyncAdmissionTest.java
+
+diff --git a/app/src/main/java/com/fongmi/android/tv/sync/CloudSyncAdmission.java b/app/src/main/java/com/fongmi/android/tv/sync/CloudSyncAdmission.java
+new file mode 100644
+index 0000000..854279f
+--- /dev/null
++++ b/app/src/main/java/com/fongmi/android/tv/sync/CloudSyncAdmission.java
+@@ -0,0 +1,25 @@
++package com.fongmi.android.tv.sync;
++
++/** Gives a login sync the next turn when an earlier automatic sync is finishing. */
++final class CloudSyncAdmission {
++    private boolean running;
++    private Runnable pendingLogin;
++
++    synchronized boolean begin(Runnable loginRetry) {
++        if (running) {
++            if (loginRetry != null) pendingLogin = loginRetry;
++            return false;
++        }
++        running = true;
++        return true;
++    }
++
++    synchronized boolean isRunning() { return running; }
++
++    synchronized Runnable finish() {
++        running = false;
++        Runnable retry = pendingLogin;
++        pendingLogin = null;
++        return retry;
++    }
++}
+diff --git a/app/src/main/java/com/fongmi/android/tv/sync/CloudSyncManager.java b/app/src/main/java/com/fongmi/android/tv/sync/CloudSyncManager.java
+index 4d9ce4e..998e5a3 100644
+--- a/app/src/main/java/com/fongmi/android/tv/sync/CloudSyncManager.java
++++ b/app/src/main/java/com/fongmi/android/tv/sync/CloudSyncManager.java
+@@ -31,7 +31,7 @@ public final class CloudSyncManager {
+         }
+     }
+     private static final CloudSyncManager INSTANCE = new CloudSyncManager();
+-    private final AtomicBoolean busy = new AtomicBoolean();
++    private final CloudSyncAdmission admission = new CloudSyncAdmission();
+     private final AtomicLong cancellation = new AtomicLong();
+     private final ExecutorService worker = Executors.newSingleThreadExecutor(task -> {
+         Thread thread = new Thread(task, "Cloud-sync"); thread.setDaemon(true); return thread;
+@@ -41,7 +41,7 @@ public final class CloudSyncManager {
+     private volatile long lastAutomaticAttempt;
+     private CloudSyncManager() { }
+     public static CloudSyncManager get() { return INSTANCE; }
+-    public boolean isRunning() { return busy.get(); }
++    public boolean isRunning() { return admission.isRunning(); }
+     public void cancel() { cancellation.incrementAndGet(); CloudTransport t = active; if (t != null) t.cancel(); }
+     void configurationChanged() { cancel(); lastAutomaticAttempt = 0; }
+     public void maybeAutoSync() { maybeAutoSync(false); }
+@@ -50,7 +50,7 @@ public final class CloudSyncManager {
+         CloudSyncSettings.Options options = CloudSyncSettings.get();
+         long now = System.currentTimeMillis();
+         if (!options.automatic || !options.loggedIn() || (!background && now - CloudSyncSettings.lastSuccess() < 15 * 60_000L)
+-                || now - lastAutomaticAttempt < 60_000L || busy.get()) return;
++                || now - lastAutomaticAttempt < 60_000L || admission.isRunning()) return;
+         lastAutomaticAttempt = now;
+         sync(null);
+     }
+@@ -62,7 +62,11 @@ public final class CloudSyncManager {
+     }
+     private void sync(Callback callback, boolean bootstrapSource) {
+         long generation = cancellation.get();
+-        if (!busy.compareAndSet(false, true)) { deliver(callback, new Result(false, "SYNC_BUSY", 0, 0, 0)); return; }
++        if (!admission.begin(bootstrapSource ? () -> sync(callback, true) : null)) {
++            if (bootstrapSource) cancel();
++            else deliver(callback, new Result(false, "SYNC_BUSY", 0, 0, 0));
++            return;
++        }
+         worker.execute(() -> {
+             Result result;
+             Config[] selected = new Config[3];
+@@ -183,7 +187,8 @@ public final class CloudSyncManager {
+         }
+     }
+     private void complete(Callback callback, Result result) {
+-        busy.set(false);
++        Runnable pendingLogin = admission.finish();
++        if (pendingLogin != null) pendingLogin.run();
+         deliver(callback, result);
+     }
+     private void deliver(Callback callback, Result result) {
+diff --git a/app/src/test/java/com/fongmi/android/tv/sync/CloudSyncAdmissionTest.java b/app/src/test/java/com/fongmi/android/tv/sync/CloudSyncAdmissionTest.java
+new file mode 100644
+index 0000000..8eab818
+--- /dev/null
++++ b/app/src/test/java/com/fongmi/android/tv/sync/CloudSyncAdmissionTest.java
+@@ -0,0 +1,42 @@
++package com.fongmi.android.tv.sync;
++
++import org.junit.Test;
++
++import java.util.concurrent.atomic.AtomicInteger;
++
++import static org.junit.Assert.assertFalse;
++import static org.junit.Assert.assertTrue;
++
++public class CloudSyncAdmissionTest {
++    @Test
++    public void loginWaitsForAnInFlightAutomaticSyncAndThenStarts() {
++        CloudSyncAdmission admission = new CloudSyncAdmission();
++        AtomicInteger started = new AtomicInteger();
++        assertTrue(admission.begin(null));
++        assertFalse(admission.begin(() -> {
++            assertTrue(admission.begin(null));
++            started.incrementAndGet();
++        }));
++
++        assertTrue(admission.isRunning());
++        admission.finish().run();
++
++        assertTrue(admission.isRunning());
++        assertTrue(started.get() == 1);
++        admission.finish();
++        assertFalse(admission.isRunning());
++    }
++
++    @Test
++    public void mostRecentLoginReplacesAnOlderPendingLogin() {
++        CloudSyncAdmission admission = new CloudSyncAdmission();
++        AtomicInteger selected = new AtomicInteger();
++        assertTrue(admission.begin(null));
++        assertFalse(admission.begin(() -> selected.set(1)));
++        assertFalse(admission.begin(() -> selected.set(2)));
++
++        admission.finish().run();
++
++        assertTrue(selected.get() == 2);
++    }
++}
+diff --git a/docs/cloud-account-sync.md b/docs/cloud-account-sync.md
+index c2a0702..306c6a9 100644
+--- a/docs/cloud-account-sync.md
++++ b/docs/cloud-account-sync.md
+@@ -2,7 +2,7 @@
+ 
+ TV 与手机版都可使用自建 tvserver 账号。管理员在服务端创建账号；APK 仅提供登录、退出和同步入口，没有注册功能。
+ 
+-在“我的 → 云同步 / 我的账号”（手机版在设置页）输入服务器地址、账号和密码。服务器地址由用户填写，安装包不内置地址；使用 HTTP 时须输入完整的 `http://` 前缀，未写协议时默认 HTTPS。首次登录成功后立即同步并加载选中的接口，使观看历史按新接口立即显示；之后在应用前台约每 15 分钟检查一次，退出播放时也会尝试同步观看进度，应用转入后台时再尝试同步。登录页可点击“立即同步”手动重试。
++在“我的 → 云同步 / 我的账号”（手机版在设置页）输入服务器地址、账号和密码。服务器地址由用户填写，安装包不内置地址；使用 HTTP 时须输入完整的 `http://` 前缀，未写协议时默认 HTTPS。首次登录成功后立即同步并加载选中的接口，使观看历史按新接口立即显示；之后在应用前台约每 15 分钟检查一次，退出播放时也会尝试同步观看进度，应用转入后台时再尝试同步。登录页可点击“立即同步”手动重试。如果登录时上一轮自动同步尚未结束，登录同步会接续执行，不会以“正在同步中”直接失败。
+ 
+ 默认同步收藏、观看历史与续播位置、可移植接口订阅，以及常用播放、弹幕、界面和软件设置。网盘登录状态单独勾选后，同步夸克、百度、UC 的 WebView Cookie。Cookie 可能过期，过期后仍需重新扫码；不同网盘的页面或插件若使用别的登录存储方式，也需在该设备重新登录。同步不会上传账号密码、设备文件路径或完整偏好文件。
+ 
+diff --git a/docs/testing/reports/2026-12-01-cloud-account-sync/README.md b/docs/testing/reports/2026-12-01-cloud-account-sync/README.md
+index 6c7146b..6768185 100644
+--- a/docs/testing/reports/2026-12-01-cloud-account-sync/README.md
++++ b/docs/testing/reports/2026-12-01-cloud-account-sync/README.md
+@@ -26,3 +26,9 @@
+ - 云同步历史补充保存集数类型、媒体关联和排序信息，仍不传输设备上的临时播放链接。
+ - JDK 21、Windows、32 位 TV Debug：VodHistoryPolicyTest 18 项、VodPlaybackControllerTest 8 项、ExplicitEpisodeSelectionTest 21 项，共 47 项通过。正式版 APK 590 / 5.8.7-cloud3 构建完成，38 个原生库均为 armeabi-v7a，zipalign 和 v2 签名验证通过。
+ - 当前没有连接的 Android 设备和可用的同步账号，尚未实机验证点击历史后的画面定位与跨设备播放。
++
++## 登录后同步忙碌修复（2026-12-04）
++
++- 用户实测反馈：登录成功后立即显示“同步失败：正在同步中，请稍后再试”。原因是上一轮自动同步占用运行状态时，登录同步直接返回 `SYNC_BUSY`。
++- 登录同步现在取消旧请求，并排队在旧任务完成后立即执行；自动同步仍按原规则防止重复执行。
++- `CloudSyncAdmissionTest` 两项并发顺序测试通过；TV Debug Java 编译通过。Windows 上从中文工作目录启动 Gradle 单测会因测试类路径解析失败而报告 `ClassNotFoundException`，因此这两项测试在纯英文临时目录使用同一 JUnit 4.13.2 运行。正式版 APK 591 / 5.8.7-cloud4 构建与 lintVital 通过；38 个原生库均为 armeabi-v7a，APK 对齐和 v2 签名验证通过。SHA-256：`B56FE495B2C9C3C267016509C79384822488CA7EF5123F3979F29B7A337563A6`。真实账号登录与云端数据合并尚需设备验证。
+-- 
+2.55.0.windows.2
+
